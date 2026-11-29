@@ -1,8 +1,9 @@
 /**
  * ErrorBookService
- * Gère le stockage et la récupération locale/cloud des questions ratées (QCM & Flashcards)
- * Zéro token IA requis : fonctionne 100% hors-ligne et en continu.
+ * Gère le stockage et la synchronisation locale + Cloud (Supabase) des questions ratées (QCM & Flashcards).
  */
+import { supabase } from './supabase';
+import { safeSetItem } from './storage';
 
 export interface ErrorQuestionItem {
   id: string; // Unique error record ID
@@ -41,13 +42,90 @@ export const ErrorBookService = {
     }
   },
 
-  saveErrors(items: ErrorQuestionItem[]): void {
+  saveErrors(items: ErrorQuestionItem[], syncCloud = true): void {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      safeSetItem(STORAGE_KEY, JSON.stringify(items));
       window.dispatchEvent(new CustomEvent('sofia-error-book-updated'));
+      if (syncCloud) {
+        this.syncToCloud(items).catch((err) => {
+          console.warn('[ErrorBook] Cloud sync failed (saved locally):', err);
+        });
+      }
     } catch (e) {
       console.error('Failed to save error book:', e);
     }
+  },
+
+  async syncToCloud(items: ErrorQuestionItem[]): Promise<void> {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+
+    // Keep cloud payload lean (strip huge inline base64 images if any)
+    const cloudItems = items.map(item =>
+      item.image && item.image.startsWith('data:') && item.image.length > 20000
+        ? { ...item, image: undefined }
+        : item
+    );
+
+    const { data: profileData } = await supabase
+      .from('profiles')
+      .select('preferences')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    const currentPrefs = (profileData?.preferences && typeof profileData.preferences === 'object')
+      ? profileData.preferences
+      : {};
+
+    await supabase
+      .from('profiles')
+      .update({
+        preferences: {
+          ...currentPrefs,
+          error_book: cloudItems
+        }
+      })
+      .eq('id', user.id);
+  },
+
+  hydrateFromCloud(cloudItems?: ErrorQuestionItem[]): void {
+    if (!Array.isArray(cloudItems)) {
+      // First time syncing an existing local error book to cloud
+      const local = this.getErrors();
+      if (local.length > 0) {
+        this.syncToCloud(local).catch(() => {});
+      }
+      return;
+    }
+
+    const local = this.getErrors();
+    if (local.length === 0) {
+      this.saveErrors(cloudItems, false);
+      return;
+    }
+
+    // Merge local & cloud by unique key (id or type+courseId+question), preferring newest failedAt
+    const mergedMap = new Map<string, ErrorQuestionItem>();
+    const makeKey = (it: ErrorQuestionItem) =>
+      `${it.type}::${it.courseId}::${(it.question || it.front || it.id).trim()}`;
+
+    for (const item of cloudItems) {
+      mergedMap.set(makeKey(item), item);
+    }
+    let hasNewLocal = false;
+    for (const item of local) {
+      const k = makeKey(item);
+      const existing = mergedMap.get(k);
+      if (!existing || new Date(item.failedAt).getTime() > new Date(existing.failedAt).getTime()) {
+        mergedMap.set(k, item);
+        hasNewLocal = true;
+      }
+    }
+
+    const merged = Array.from(mergedMap.values()).sort(
+      (a, b) => new Date(b.failedAt).getTime() - new Date(a.failedAt).getTime()
+    );
+    this.saveErrors(merged, hasNewLocal);
   },
 
   addMCQError(params: {

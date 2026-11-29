@@ -6,6 +6,7 @@
 const PROTECTED_KEY_PREFIXES = ['sb-', 'supabase', 'theme', 'aura_fs_nodes', 'sofia_'];
 const PROTECTED_EXACT_KEYS = new Set([
   'theme',
+  'sofia_error_book',
   'sofia_preferred_voice',
   'sofia_game_tour_completed',
   'sofia_game_tour_active',

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { ErrorBookService } from '../lib/ErrorBookService';
 import type { User } from '@supabase/supabase-js';
 
 type Preferences = {
@@ -167,6 +168,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
           return data;
         });
+        ErrorBookService.hydrateFromCloud((data.preferences as any)?.error_book);
         return data;
       }
     } catch (err) {
@@ -260,9 +262,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function updatePreferences(newPrefs: Partial<Preferences>) {
     if (!user) return;
-    
+
+    const { data: latestProfile } = await supabase
+      .from('profiles')
+      .select('preferences')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    const basePrefs =
+      latestProfile?.preferences && typeof latestProfile.preferences === 'object'
+        ? latestProfile.preferences
+        : (profile?.preferences || {});
+
     const updatedPreferences = {
-      ...(profile?.preferences || {}),
+      ...basePrefs,
       ...newPrefs
     };
 
