@@ -852,3 +852,12 @@ mark[style*="#fef08a"] {
   position: relative !important;
   z-index: 10 !important;
 }
+
+@keyframes sofiaLoadingBar {
+  0% {
+    left: -45%;
+  }
+  100% {
+    left: 100%;
+  }
+}

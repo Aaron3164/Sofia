@@ -86,12 +86,116 @@ function AppContent() {
   // If auth is still checking and user hasn't been established
   if (loading) {
     if (user) {
-      // In-app loading once connected: keep exact existing design
+      // In-app loading once connected: sleek, welcoming dark minimalist screen
       return (
-        <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--bg-primary)' }}>
-          <div style={{ textAlign: 'center' }}>
-            <div className="animate-spin" style={{ width: '40px', height: '40px', border: '4px solid var(--accent-primary)', borderTopColor: 'transparent', borderRadius: '50%', margin: '0 auto 1.5rem' }}></div>
-            <p style={{ color: 'var(--text-secondary)' }}>Initialisation de votre espace Sof.IA...</p>
+        <div style={{
+          height: '100vh',
+          width: '100vw',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#0a0a0c',
+          position: 'relative',
+          overflow: 'hidden',
+          fontFamily: 'inherit'
+        }}>
+          {/* Subtle soft ambient glow centered */}
+          <div style={{
+            position: 'absolute',
+            width: '420px',
+            height: '420px',
+            borderRadius: '50%',
+            background: 'radial-gradient(circle, rgba(225, 29, 72, 0.08) 0%, rgba(225, 29, 72, 0.02) 45%, transparent 70%)',
+            pointerEvents: 'none',
+            filter: 'blur(40px)',
+          }} />
+
+          <div style={{
+            position: 'relative',
+            zIndex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            textAlign: 'center',
+            padding: '2rem',
+            maxWidth: '360px'
+          }}>
+            {/* Logo container with delicate breathing glow */}
+            <div style={{
+              position: 'relative',
+              width: '64px',
+              height: '64px',
+              marginBottom: '1.5rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}>
+              <div style={{
+                position: 'absolute',
+                inset: '-4px',
+                borderRadius: '18px',
+                background: 'linear-gradient(135deg, rgba(225, 29, 72, 0.25), rgba(255, 255, 255, 0.05))',
+                filter: 'blur(8px)',
+                opacity: 0.7,
+                animation: 'pulse 2.4s ease-in-out infinite'
+              }} />
+              <img
+                src="/sofia-logo.png"
+                alt="Sof.IA"
+                style={{
+                  width: '56px',
+                  height: '56px',
+                  borderRadius: '14px',
+                  objectFit: 'contain',
+                  position: 'relative',
+                  zIndex: 2,
+                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08)'
+                }}
+              />
+            </div>
+
+            {/* Brand title */}
+            <h1 style={{
+              fontSize: '1.25rem',
+              fontWeight: 600,
+              letterSpacing: '-0.02em',
+              color: '#f4f4f6',
+              margin: '0 0 0.5rem 0'
+            }}>
+              Sof.IA
+            </h1>
+
+            {/* Discreet welcoming message */}
+            <p style={{
+              fontSize: '0.875rem',
+              color: '#8e8e99',
+              margin: '0 0 1.75rem 0',
+              fontWeight: 400,
+              letterSpacing: '-0.01em'
+            }}>
+              Préparation de votre espace de travail…
+            </p>
+
+            {/* Minimalist sleek indeterminate progress bar */}
+            <div style={{
+              width: '140px',
+              height: '3px',
+              backgroundColor: 'rgba(255, 255, 255, 0.06)',
+              borderRadius: '9999px',
+              overflow: 'hidden',
+              position: 'relative'
+            }}>
+              <div style={{
+                position: 'absolute',
+                top: 0,
+                bottom: 0,
+                left: 0,
+                width: '45%',
+                borderRadius: '9999px',
+                background: 'linear-gradient(90deg, transparent, #e11d48, transparent)',
+                animation: 'sofiaLoadingBar 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite'
+              }} />
+            </div>
           </div>
         </div>
       );
