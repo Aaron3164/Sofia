@@ -7,6 +7,7 @@ import {
 import { useFileSystem } from '../hooks/useFileSystem';
 import { useAuth } from '../context/AuthContext';
 import { useDialog } from '../context/DialogContext';
+import { safeSetItem } from '../lib/storage';
 import { supabase } from '../lib/supabase';
 import { getCachedAllCourseData, getSyncCachedCourseData, updateCachedCourseData } from '../lib/courseDataCache';
 import { InteractiveMCQ, type MCQ } from '../components/library/InteractiveMCQ';
@@ -237,7 +238,7 @@ export default function AnnaleDetail() {
       questions: questions,
       explications: newData
     };
-    localStorage.setItem(`aura_subject_${id}`, JSON.stringify({
+    safeSetItem(`aura_subject_${id}`, JSON.stringify({
       ...parsed,
       generations: updatedGenerations
     }));

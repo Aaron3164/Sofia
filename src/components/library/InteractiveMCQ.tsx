@@ -12,6 +12,7 @@ import { BookOpen, Loader2, Sparkles, RotateCcw, MapPin, Undo2, CheckCircle2 } f
 import { AIProgressCard } from '../common/AIProgressCard';
 import { ErrorBookService } from '../../lib/ErrorBookService';
 import { computeExamScore, upsertGradeEverywhere, stripHeavyImagesFromMcqs, type GradeRecord } from '../../lib/gradesService';
+import { safeSetItem } from '../../lib/storage';
 
 export interface MarkerPin {
   id: number;
@@ -149,17 +150,17 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
     return () => window.removeEventListener('ai-usage-updated', refreshUsage);
   }, []);
 
-  // Track changes and save to localStorage
+  // Track changes and save to localStorage safely (prevents QuotaExceededError crashes)
   useEffect(() => {
     if (courseId) {
-      localStorage.setItem(`aura_mcq_answers_${courseId}`, JSON.stringify(selectedAnswers));
-      localStorage.setItem(`aura_mcq_written_${courseId}`, JSON.stringify(writtenAnswers));
-      localStorage.setItem(`aura_mcq_pins_${courseId}`, JSON.stringify(placedPins));
-      localStorage.setItem(`aura_mcq_open_evals_${courseId}`, JSON.stringify(openEvaluations));
-      localStorage.setItem(`aura_mcq_label_evals_${courseId}`, JSON.stringify(labelingEvaluations));
-      localStorage.setItem(`aura_mcq_label_scores_${courseId}`, JSON.stringify(manualLabelingScores));
-      localStorage.setItem(`aura_mcq_results_${courseId}`, showResults.toString());
-      localStorage.setItem(`aura_mcq_corrections_${courseId}`, JSON.stringify(detailedCorrections));
+      safeSetItem(`aura_mcq_answers_${courseId}`, JSON.stringify(selectedAnswers));
+      safeSetItem(`aura_mcq_written_${courseId}`, JSON.stringify(writtenAnswers));
+      safeSetItem(`aura_mcq_pins_${courseId}`, JSON.stringify(placedPins));
+      safeSetItem(`aura_mcq_open_evals_${courseId}`, JSON.stringify(openEvaluations));
+      safeSetItem(`aura_mcq_label_evals_${courseId}`, JSON.stringify(labelingEvaluations));
+      safeSetItem(`aura_mcq_label_scores_${courseId}`, JSON.stringify(manualLabelingScores));
+      safeSetItem(`aura_mcq_results_${courseId}`, showResults.toString());
+      safeSetItem(`aura_mcq_corrections_${courseId}`, JSON.stringify(detailedCorrections));
     }
   }, [selectedAnswers, writtenAnswers, placedPins, openEvaluations, labelingEvaluations, manualLabelingScores, showResults, detailedCorrections, courseId]);
 
@@ -506,7 +507,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
     const gradeId = existingId || lastSavedGradeIdRef.current || crypto.randomUUID();
     lastSavedGradeIdRef.current = gradeId;
     try {
-      localStorage.setItem(`aura_mcq_grade_id_${courseId}`, gradeId);
+      safeSetItem(`aura_mcq_grade_id_${courseId}`, gradeId);
     } catch {}
 
     const isAnnale = courseName.startsWith('🎓') || courseName.toLowerCase().includes('annale');

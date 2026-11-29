@@ -5,6 +5,10 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { GlobalMigration } from './components/auth/GlobalMigration';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import AuthPage from './pages/AuthPage';
+import { ensureStorageHeadroom } from './lib/storage';
+
+// Run proactive localStorage cleanup before AuthProvider initializes so Supabase Auth never fails to save tokens
+ensureStorageHeadroom();
 
 const loadLibrary = () => import('./pages/Library');
 const loadChatSofia = () => import('./pages/ChatSofia');
