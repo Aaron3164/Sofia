@@ -164,14 +164,15 @@ export default async function handler(req, res) {
           );
         } catch (innerErr) {
           const innerMsg = String(innerErr?.message || innerErr);
-          // Si ce modèle précis refuse thinkingBudget: 0 (400 / INVALID_ARGUMENT), mémoriser et réessayer sans thinkingConfig
-          if (useThinkingOverride && (innerMsg.includes('400') || innerMsg.includes('INVALID_ARGUMENT') || innerMsg.toLowerCase().includes('thinking'))) {
+          // Si ce modèle précis refuse thinkingConfig (400 / INVALID_ARGUMENT), mémoriser et réessayer sans thinkingConfig
+          if ((useThinkingOverride || fastConfig.thinkingConfig) && (innerMsg.includes('400') || innerMsg.includes('INVALID_ARGUMENT') || innerMsg.toLowerCase().includes('thinking'))) {
             modelsRejectingThinkingConfig.add(currentModel);
+            const { thinkingConfig: _stripped, ...configWithoutThinking } = safeConfig;
             response = await withTimeout(
               ai.models.generateContent({
                 model: currentModel,
                 contents,
-                config: safeConfig,
+                config: configWithoutThinking,
               }),
               modelTimeoutMs,
               currentModel

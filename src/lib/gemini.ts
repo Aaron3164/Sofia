@@ -1015,11 +1015,14 @@ CONSIGNES PARTICULIÈRES SUR LES MISES EN PAGE D'ANNALES :
 2. ORDRE DES QUESTIONS ET PROPOSITIONS :
    - Dans beaucoup d'annales, l'énoncé de la question se trouve parfois EN DESSOUS du tableau des propositions A-E, ou sous l'en-tête "Question X". Identifie correctement l'énoncé complet de la question et associe-le à ses propositions s'il s'agit d'un QCM.
 3. DÉTECTION DU CORRIGÉ (CASES COCHÉES / SYMBOLES / GRILLES) :
-   - Dans le texte, pour les QCM, les cases à cocher indiquent souvent les réponses vraies et fausses :
-     * "☑" ou "[x]" = RÉPONSE VRAIE (cochée)
-     * "■" ou "☐" ou "[ ]" = RÉPONSE FAUSSE (décochée / case vide ou noire)
+   - Dans le texte, pour les QCM, observe attentivement la paire de symboles utilisée dans le document :
+     * "☑", "[x]", "✓", "✔" = RÉPONSE VRAIE (cochée).
+     * "☐", "[ ]" = RÉPONSE FAUSSE (case vide / non cochée).
+     * "■" (carré noir plein) : DÉPEND DU CONTEXTE DU DOCUMENT :
+       - Si le document utilise "☑" pour vrai et "■" pour faux, alors "■" = RÉPONSE FAUSSE.
+       - Si le document utilise "■" (plein) face à "☐" (vide), alors "■" = RÉPONSE VRAIE (cochée) et "☐" = RÉPONSE FAUSSE.
      * "Réponse attendue" = les options cochées sont les réponses correctes.
-   - S'il y a une grille de correction ou une ligne "Réponse : AC", utilise-la.
+   - S'il y a une grille de correction (dans la page ou en fin de document) ou une ligne "Réponse : AC", utilise-la en priorité absolue.
    - Remplis le tableau "correctAnswers" avec les lettres des bonnes réponses (ex: ["A", "C"]).
    - Pour les questions ouvertes ou de légendage, s'il y a un corrigé ou des mots-clés attendus dans le document, renseigne-les dans "expectedAnswer" ou "explanation".
 4. NETTOYAGE DU TEXTE DES PROPOSITIONS :
@@ -1063,7 +1066,8 @@ async function parseAnnaleChunkWithAI(
   chunkText: string,
   instructionsHeader: string,
   prevContextHint?: string,
-  targetPagesLabel?: string
+  targetPagesLabel?: string,
+  answerGridHint?: string
 ): Promise<any[]> {
   const scopeNote = targetPagesLabel
     ? `\nCONSIGNE DE PÉRIMÈTRE : Extrais UNIQUEMENT les questions dont l'énoncé ou les propositions se trouvent dans ${targetPagesLabel}.`
@@ -1071,13 +1075,17 @@ async function parseAnnaleChunkWithAI(
   const hintBlock = prevContextHint
     ? `\n[RAPPEL FIN DES PAGES PRÉCÉDENTES — SERT UNIQUEMENT POUR LE CONTEXTE D'UN DP OU QUESTION COUPÉE, NE PAS RÉ-EXTRAIRE LES QUESTIONS DÉJÀ COMPLÈTES CI-DESSOUS] :\n${prevContextHint}\n[FIN RAPPEL]\n`
     : '';
+  const gridBlock = answerGridHint
+    ? `\n[GRILLE DE CORRECTION OFFICIELLE EXTRAITE DE LA FIN DU DOCUMENT — À UTILISER POUR REMPLIR correctAnswers SI NON INDIQUÉ SUR LA PAGE] :\n${answerGridHint}\n[FIN GRILLE]\n`
+    : '';
 
-  const prompt = `${instructionsHeader}${scopeNote}${hintBlock}\nTexte brut de l'annale :\n${chunkText.substring(0, 150000)}`;
+  const prompt = `${instructionsHeader}${scopeNote}${hintBlock}${gridBlock}\nTexte brut de l'annale :\n${chunkText.substring(0, 150000)}`;
 
   const response = await callGeminiProxy('models/gemini-3.5-flash-lite', [prompt], {
     responseMimeType: 'application/json',
     temperature: 0.1,
-    maxOutputTokens: 8192
+    maxOutputTokens: 8192,
+    thinkingConfig: { thinkingBudget: 1024 }
   });
 
   const parsed = safeParseJsonWithRecovery(response.text || '[]');
@@ -1104,6 +1112,11 @@ export async function parseAnnaleWithAI(rawPdfText: string): Promise<any[]> {
   let questionsList: any[] = [];
 
   if (pageSections.length > PAGES_PER_BATCH) {
+    // Detect an official answer grid / correction section at the end of the PDF so earlier chunks can still read correctAnswers
+    const tailText = pageSections.slice(-3).join('\n');
+    const hasEndGrid = /grille\s+de\s+correction|corrig[ée]\s*(?:officiel)?|r[ée]ponses?\s+attendues?|(?:Q(?:uestion)?\s*\d+|\b\d{1,2})\s*[:.\-]\s*[A-E]{1,5}\b/i.test(tailText);
+    const answerGridHint = hasEndGrid ? tailText.slice(-6000) : undefined;
+
     const batches: { text: string; hint?: string; label: string }[] = [];
     for (let i = 0; i < pageSections.length; i += PAGES_PER_BATCH) {
       const slice = pageSections.slice(i, i + PAGES_PER_BATCH);
@@ -1121,7 +1134,7 @@ export async function parseAnnaleWithAI(rawPdfText: string): Promise<any[]> {
     for (let i = 0; i < batches.length; i += 2) {
       const pair = batches.slice(i, i + 2);
       const pairRes = await Promise.all(
-        pair.map(b => parseAnnaleChunkWithAI(b.text, ANNALE_PARSER_INSTRUCTIONS, b.hint, b.label))
+        pair.map(b => parseAnnaleChunkWithAI(b.text, ANNALE_PARSER_INSTRUCTIONS, b.hint, b.label, answerGridHint))
       );
       batchResults.push(...pairRes);
     }
