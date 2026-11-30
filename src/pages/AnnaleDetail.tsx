@@ -96,10 +96,15 @@ export default function AnnaleDetail() {
             .maybeSingle();
 
           if (!error && data) {
+            const prevLocalQa = loadedQa;
             extractFromGen(data.generations, data.extracted_content);
+            // Never overwrite a locally-saved QA history with an empty cloud field
+            if (prevLocalQa && (!loadedQa || loadedQa === '[]')) {
+              loadedQa = prevLocalQa;
+            }
             updateCachedCourseData(id, {
               extracted_content: data.extracted_content,
-              generations: data.generations
+              generations: loadedQa ? { ...(data.generations || {}), explications: loadedQa } : data.generations
             });
           }
         }
@@ -229,28 +234,48 @@ export default function AnnaleDetail() {
     setQaData(newData);
     if (!id) return;
 
-    // Save locally
+    // Merge with both memory cache and localStorage so no existing fields (questions, pdf, etc.) are lost
+    const syncEntry = getSyncCachedCourseData(id);
     const localSaved = localStorage.getItem(`aura_subject_${id}`);
-    const parsed = localSaved ? JSON.parse(localSaved) : {};
+    let parsedLocal: any = {};
+    try {
+      parsedLocal = localSaved ? JSON.parse(localSaved) : {};
+    } catch {
+      parsedLocal = {};
+    }
+
+    const baseGenerations = {
+      ...(syncEntry?.generations || {}),
+      ...(parsedLocal.generations || {}),
+    };
+
     const updatedGenerations = {
-      ...(parsed.generations || {}),
+      ...baseGenerations,
       is_annale: true,
-      questions: questions,
+      questions: questions.length > 0 ? questions : (baseGenerations.questions || []),
       explications: newData
     };
+
+    // 1. Update memory cache immediately
+    updateCachedCourseData(id, { generations: updatedGenerations });
+
+    // 2. Save locally safely
     safeSetItem(`aura_subject_${id}`, JSON.stringify({
-      ...parsed,
+      ...parsedLocal,
       generations: updatedGenerations
     }));
 
-    // Save to Cloud
+    // 3. Save to Cloud (Supabase) with explicit error logging
     if (user) {
-      await supabase.from('course_data').upsert({
+      const { error } = await supabase.from('course_data').upsert({
         course_id: id,
         user_id: user.id,
         generations: updatedGenerations,
         updated_at: new Date().toISOString()
       }, { onConflict: 'course_id' });
+      if (error) {
+        console.error('[AnnaleDetail] Failed to persist QA to Supabase:', error);
+      }
     }
   };
 
