@@ -108,8 +108,8 @@ export default function ChatSofia() {
   const [isLoading, setIsLoading] = useState(false);
   const [useWebSearch, setUseWebSearch] = useState(false);
 
-  // Attached file
-  const [attachedFile, setAttachedFile] = useState<{ name: string; content: string } | null>(null);
+  // Attached files (supports multiple local PDFs / text files)
+  const [attachedFiles, setAttachedFiles] = useState<Array<{ name: string; content: string }>>([]);
   const [isAttaching, setIsAttaching] = useState(false);
 
   // Course / Folder Target Selector state (supports multi-select across courses & folders)
@@ -201,7 +201,7 @@ export default function ChatSofia() {
   const handleCreateNewChat = () => {
     setActiveSessionId(null);
     setInputText('');
-    setAttachedFile(null);
+    setAttachedFiles([]);
     setIsSidebarOpen(false);
     setTimeout(() => textareaRef.current?.focus(), 50);
   };
@@ -333,29 +333,37 @@ export default function ChatSofia() {
     });
   };
 
-  // Handle file attachment
+  // Handle file attachment (supports multiple local PDFs / text files)
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
 
     setIsAttaching(true);
     try {
-      if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
-        const text = await extractTextFromPDF(file);
-        setAttachedFile({
-          name: file.name,
-          content: text.slice(0, 120000)
-        });
-      } else {
-        const text = await file.text();
-        setAttachedFile({
-          name: file.name,
-          content: text.slice(0, 120000)
-        });
+      const extracted: Array<{ name: string; content: string }> = [];
+      for (const file of files) {
+        if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+          const text = await extractTextFromPDF(file);
+          extracted.push({
+            name: file.name,
+            content: text.slice(0, 120000)
+          });
+        } else {
+          const text = await file.text();
+          extracted.push({
+            name: file.name,
+            content: text.slice(0, 120000)
+          });
+        }
       }
+      setAttachedFiles(prev => {
+        const existingNames = new Set(prev.map(f => f.name));
+        const uniqueNew = extracted.filter(f => !existingNames.has(f.name));
+        return [...prev, ...uniqueNew];
+      });
     } catch (err: any) {
       console.error('Error reading attached file:', err);
-      alert("Impossible de lire le fichier joint. Assurez-vous qu'il s'agit d'un PDF ou d'un fichier texte lisible.");
+      alert("Impossible de lire un des fichiers joints. Assurez-vous qu'il s'agit de PDF ou de fichiers texte lisibles.");
     } finally {
       setIsAttaching(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -387,7 +395,7 @@ export default function ChatSofia() {
       role: 'user',
       content: query,
       createdAt: Date.now(),
-      attachmentName: attachedFile?.name
+      attachmentName: attachedFiles.length > 0 ? attachedFiles.map(f => f.name).join(', ') : undefined
     };
 
     let targetSessionId = activeSessionId;
@@ -417,8 +425,8 @@ export default function ChatSofia() {
     }
 
     setInputText('');
-    const currentAttachment = attachedFile;
-    setAttachedFile(null);
+    const currentAttachments = attachedFiles;
+    setAttachedFiles([]);
     setIsLoading(true);
 
     try {
@@ -559,10 +567,21 @@ export default function ChatSofia() {
         console.warn('Could not scan user courses for chat context:', err);
       }
 
+      const combinedAttachmentContext = currentAttachments.length === 0
+        ? undefined
+        : currentAttachments.length === 1
+          ? currentAttachments[0].content
+          : (() => {
+              const perFileCap = Math.max(20000, Math.floor(180000 / currentAttachments.length));
+              return currentAttachments
+                .map(f => `--- DOCUMENT JOINT : ${f.name} ---\n${f.content.slice(0, perFileCap)}`)
+                .join('\n\n');
+            })();
+
       // Call Chat SofIA Universal API
       const result = await askChatSofia(historyToPass, {
         useWebSearch,
-        attachmentContext: currentAttachment?.content,
+        attachmentContext: combinedAttachmentContext,
         coursesContext: relevantCoursesContext,
         preferences: profile?.preferences,
         targetScopeId: resolvedTargetScopeId
@@ -980,18 +999,44 @@ export default function ChatSofia() {
             </div>
           )}
 
-          {/* Attached file bar */}
-          {attachedFile && (
-            <div className="chat-attached-bar">
-              <div className="chat-attached-name">
-                <FileText size={15} color="var(--accent-primary)" />
-                <span>Document joint : <strong>{attachedFile.name}</strong></span>
+          {/* Attached files bar */}
+          {attachedFiles.length > 0 && (
+            <div className="chat-attached-bar" style={{ flexWrap: 'wrap', gap: '0.45rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', flex: 1 }}>
+                {attachedFiles.map(file => (
+                  <span
+                    key={file.name}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      padding: '0.22rem 0.55rem',
+                      borderRadius: '999px',
+                      backgroundColor: 'var(--bg-secondary)',
+                      border: '1px solid var(--border-color)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.78rem',
+                      fontWeight: 600
+                    }}
+                  >
+                    <FileText size={12} color="var(--accent-primary)" />
+                    <span>{file.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => setAttachedFiles(prev => prev.filter(f => f.name !== file.name))}
+                      title={`Retirer ${file.name}`}
+                      style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center' }}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
               </div>
               <button
                 className="chat-tool-btn"
-                style={{ width: '24px', height: '24px' }}
-                onClick={() => setAttachedFile(null)}
-                title="Retirer le fichier"
+                style={{ width: '24px', height: '24px', flexShrink: 0 }}
+                onClick={() => setAttachedFiles([])}
+                title="Retirer tous les fichiers"
               >
                 <X size={14} />
               </button>
@@ -1004,6 +1049,7 @@ export default function ChatSofia() {
               ref={fileInputRef}
               onChange={handleFileChange}
               accept=".pdf,.txt,.md,.doc,.docx"
+              multiple
               style={{ display: 'none' }}
             />
 
