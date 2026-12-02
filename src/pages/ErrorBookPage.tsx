@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   BookX, Trash2, CheckCircle2, RotateCcw, Search, 
@@ -23,6 +23,7 @@ export default function ErrorBookPage() {
   const [practiceShowFullMcq, setPracticeShowFullMcq] = useState(false);
   const [zoomedImage, setZoomedImage] = useState<string | null>(null);
   const [subjectLimits, setSubjectLimits] = useState<Record<string, number>>({});
+  const practiceBoxRef = useRef<HTMLDivElement>(null);
   const { confirm } = useDialog();
 
   useEffect(() => {
@@ -138,6 +139,14 @@ export default function ErrorBookPage() {
     setPracticeSelected([]);
     setPracticeAnswerChecked(false);
     setPracticeShowFullMcq(false);
+    requestAnimationFrame(() => {
+      const mainContainer = document.querySelector('.main-content');
+      if (mainContainer && mainContainer.scrollTop > 0) {
+        mainContainer.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      practiceBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   };
 
   const togglePracticeOption = (opt: string) => {
@@ -376,7 +385,9 @@ export default function ErrorBookPage() {
 
       {/* ── Active Practice Box ─────────────────────── */}
       {activePracticeItem && (
-        <div style={{
+        <div
+          ref={practiceBoxRef}
+          style={{
           marginBottom: '2rem',
           padding: '1.5rem',
           borderRadius: 'var(--radius-xl)',
