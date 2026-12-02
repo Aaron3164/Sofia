@@ -12,15 +12,18 @@ export interface ErrorQuestionItem {
   courseName: string;
   folderPath?: string[];
   question: string;
+  context?: string; // Mise en situation / cas clinique associé
   // Pour les QCM :
   options?: string[];
   correctAnswers?: string[];
   userSelected?: string[];
   explanation?: string;
-  // Pour les Flashcards :
+  isSingleItem?: boolean; // true = item isolé (Vrai/Faux), false/undefined = QCM complet
+  // Pour les Flashcards / QCM avec schémas :
   front?: string;
   back?: string;
   image?: string;
+  images?: string[];
   // Métadonnées :
   failedAt: string; // ISO date
   failCount: number;
@@ -60,12 +63,14 @@ export const ErrorBookService = {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
 
-    // Keep cloud payload lean (strip huge inline base64 images if any)
-    const cloudItems = items.map(item =>
-      item.image && item.image.startsWith('data:') && item.image.length > 20000
-        ? { ...item, image: undefined }
-        : item
-    );
+    // Keep cloud payload lean (strip huge inline base64 images > 80KB if any)
+    const cloudItems = items.map(item => ({
+      ...item,
+      image: item.image && item.image.startsWith('data:') && item.image.length > 80000 ? undefined : item.image,
+      images: item.images
+        ? item.images.filter(img => !(img.startsWith('data:') && img.length > 80000))
+        : undefined
+    }));
 
     const { data: profileData } = await supabase
       .from('profiles')
@@ -104,10 +109,12 @@ export const ErrorBookService = {
       return;
     }
 
-    // Merge local & cloud by unique key (id or type+courseId+question), preferring newest failedAt
+    // Merge local & cloud by unique key (including single-item option if applicable), preferring newest failedAt
     const mergedMap = new Map<string, ErrorQuestionItem>();
-    const makeKey = (it: ErrorQuestionItem) =>
-      `${it.type}::${it.courseId}::${(it.question || it.front || it.id).trim()}`;
+    const makeKey = (it: ErrorQuestionItem) => {
+      const base = `${it.type}::${it.courseId}::${(it.question || it.front || it.id).trim()}`;
+      return it.isSingleItem ? `${base}::item::${(it.options?.[0] || '').trim()}` : base;
+    };
 
     for (const item of cloudItems) {
       mergedMap.set(makeKey(item), item);
@@ -137,11 +144,24 @@ export const ErrorBookService = {
     userSelected: string[];
     explanation?: string;
     folderPath?: string[];
+    context?: string;
+    images?: string[];
+    isSingleItem?: boolean;
   }): void {
     const list = this.getErrors();
-    const existingIndex = list.findIndex(
-      item => item.type === 'mcq' && item.courseId === params.courseId && item.question.trim() === params.question.trim()
-    );
+    const isSingle = Boolean(params.isSingleItem && params.options.length === 1);
+    const singleOpt = isSingle ? params.options[0].trim() : '';
+
+    const existingIndex = list.findIndex(item => {
+      if (item.type !== 'mcq' || item.courseId !== params.courseId) return false;
+      if (item.question.trim() !== params.question.trim()) return false;
+      if (isSingle) {
+        return Boolean(item.isSingleItem) && item.options?.[0]?.trim() === singleOpt;
+      }
+      return !item.isSingleItem;
+    });
+
+    const cleanImages = params.images && params.images.length > 0 ? params.images : undefined;
 
     if (existingIndex >= 0) {
       const existing = list[existingIndex];
@@ -152,6 +172,10 @@ export const ErrorBookService = {
         correctAnswers: params.correctAnswers,
         explanation: params.explanation || existing.explanation,
         folderPath: params.folderPath || existing.folderPath,
+        context: params.context || existing.context,
+        images: cleanImages || existing.images,
+        image: cleanImages?.[0] || existing.image,
+        isSingleItem: isSingle || undefined,
         failedAt: new Date().toISOString(),
         failCount: (existing.failCount || 1) + 1,
       };
@@ -162,11 +186,15 @@ export const ErrorBookService = {
         courseId: params.courseId,
         courseName: params.courseName,
         question: params.question,
+        context: params.context,
         options: params.options,
         correctAnswers: params.correctAnswers,
         userSelected: params.userSelected,
         explanation: params.explanation,
         folderPath: params.folderPath,
+        images: cleanImages,
+        image: cleanImages?.[0],
+        isSingleItem: isSingle || undefined,
         failedAt: new Date().toISOString(),
         failCount: 1,
       });

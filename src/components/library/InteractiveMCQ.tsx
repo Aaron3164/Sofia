@@ -8,7 +8,7 @@ import {
   safeParseJsonWithRecovery,
   type OpenQuestionEvaluation 
 } from '../../lib/gemini';
-import { BookOpen, Loader2, Sparkles, RotateCcw, MapPin, Undo2, CheckCircle2 } from 'lucide-react';
+import { BookOpen, Loader2, Sparkles, RotateCcw, MapPin, Undo2, CheckCircle2, BookX } from 'lucide-react';
 import { AIProgressCard } from '../common/AIProgressCard';
 import { ErrorBookService } from '../../lib/ErrorBookService';
 import { computeExamScore, upsertGradeEverywhere, stripHeavyImagesFromMcqs, type GradeRecord } from '../../lib/gradesService';
@@ -133,6 +133,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
   const [isLoadingCorrections, setIsLoadingCorrections] = useState(false);
   const [showDetailedPanel, setShowDetailedPanel] = useState(false);
   const [zoomedImage, setZoomedImage] = useState<string | null>(null);
+  const [fullMcqAddedIndices, setFullMcqAddedIndices] = useState<Record<number, boolean>>({});
   const [dailyUsage, setDailyUsage] = useState<number>(0);
   const lastSavedGradeIdRef = useRef<string | null>(
     courseId ? localStorage.getItem(`aura_mcq_grade_id_${courseId}`) : null
@@ -543,22 +544,66 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
     }
   }, [openEvaluations, labelingEvaluations, manualLabelingScores]);
 
+  const getQuestionContextForErrorBook = (q: MCQ): string | undefined => {
+    if (q.context && q.context.trim()) return q.context.trim();
+    if (scenarioText && scenarioText.trim()) return scenarioText.trim();
+    return undefined;
+  };
+
+  const getQuestionImagesForErrorBook = (q: MCQ): string[] | undefined => {
+    if (q.images && q.images.length > 0) return q.images;
+    if (q.image) return [q.image];
+    return undefined;
+  };
+
+  const handleAddFullMcqToErrorBook = (q: MCQ, qIndex: number) => {
+    if (!courseId || !courseName) return;
+    const correctOpts = getCorrectAnswers(q);
+    const correctTexts = q.options.filter((opt, i) => isCorrectOption(correctOpts, opt, i));
+    ErrorBookService.addMCQError({
+      courseId,
+      courseName,
+      question: q.question,
+      options: q.options,
+      correctAnswers: correctTexts,
+      userSelected: selectedAnswers[qIndex] || [],
+      explanation: q.explanation || detailedCorrections[qIndex],
+      context: getQuestionContextForErrorBook(q),
+      images: getQuestionImagesForErrorBook(q),
+      isSingleItem: false,
+    });
+    setFullMcqAddedIndices(prev => ({ ...prev, [qIndex]: true }));
+  };
+
   const handleValidate = async () => {
     setShowResults(true);
 
-    // Enregistrer automatiquement les questions erronées dans le Carnet d'Erreurs (zéro token IA)
+    // Par défaut, enregistrer uniquement les items fautifs dans le Carnet d'Erreurs (zéro token IA)
     if (courseId && courseName && wrongQuestions.length > 0) {
       wrongQuestions.forEach(({ q, idx }) => {
         const correctOpts = getCorrectAnswers(q);
-        const correctTexts = q.options.filter((opt, i) => isCorrectOption(correctOpts, opt, i));
-        ErrorBookService.addMCQError({
-          courseId,
-          courseName,
-          question: q.question,
-          options: q.options,
-          correctAnswers: correctTexts,
-          userSelected: selectedAnswers[idx] || [],
-          explanation: q.explanation || detailedCorrections[idx],
+        const userSel = selectedAnswers[idx] || [];
+        const qContext = getQuestionContextForErrorBook(q);
+        const qImages = getQuestionImagesForErrorBook(q);
+        const qExplanation = q.explanation || detailedCorrections[idx];
+
+        q.options.forEach((opt, oIdx) => {
+          const optIsCorrect = isCorrectOption(correctOpts, opt, oIdx);
+          const optWasSelected = userSel.includes(opt);
+          if (optIsCorrect !== optWasSelected) {
+            ErrorBookService.addMCQError({
+              courseId,
+              courseName,
+              question: q.question,
+              options: [opt],
+              correctAnswers: optIsCorrect ? [opt] : [],
+              userSelected: optWasSelected ? [opt] : [],
+              explanation: qExplanation,
+              context: qContext,
+              images: qImages,
+              isSingleItem: true,
+            });
+          }
         });
       });
     }
@@ -1609,6 +1654,42 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
               </div>
             )}
 
+            {/* Manual option to add the entire QCM (all items A-E) to the Error Book when at least 1 item was wrong */}
+            {showResults && !isOpen && !isLabeling && qcmErrors > 0 && courseId && courseName && (
+              <div style={{ marginTop: '0.85rem', display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => handleAddFullMcqToErrorBook(q, qIndex)}
+                  disabled={Boolean(fullMcqAddedIndices[qIndex])}
+                  className="btn btn-outline"
+                  style={{
+                    fontSize: '0.78rem',
+                    padding: '0.4rem 0.85rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    borderColor: fullMcqAddedIndices[qIndex] ? 'var(--success)' : 'var(--border-color)',
+                    color: fullMcqAddedIndices[qIndex] ? 'var(--success)' : 'var(--text-secondary)',
+                    backgroundColor: fullMcqAddedIndices[qIndex] ? 'var(--success-light)' : 'transparent',
+                    cursor: fullMcqAddedIndices[qIndex] ? 'default' : 'pointer'
+                  }}
+                  title="Seuls les items faux ont été ajoutés par défaut. Cliquez ici pour ajouter aussi le QCM complet."
+                >
+                  {fullMcqAddedIndices[qIndex] ? (
+                    <>
+                      <CheckCircle2 size={14} />
+                      <span>Tout le QCM ajouté au carnet</span>
+                    </>
+                  ) : (
+                    <>
+                      <BookX size={14} />
+                      <span>Mettre tout le QCM dans le carnet d'erreurs</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+
             {/* Individual Quoted Source Correction Box for this wrong question */}
             {showResults && !isOpen && detailedCorrections[qIndex] && (
               <div 
@@ -1664,6 +1745,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
               setLabelingEvaluations({});
               setManualLabelingScores({});
               setDetailedCorrections({});
+              setFullMcqAddedIndices({});
               setShowDetailedPanel(false);
               lastSavedGradeIdRef.current = null;
               if (courseId) {

@@ -17,6 +17,7 @@ export default function ErrorBookPage() {
   const [activePracticeItem, setActivePracticeItem] = useState<ErrorQuestionItem | null>(null);
   const [practiceSelected, setPracticeSelected] = useState<string[]>([]);
   const [practiceAnswerChecked, setPracticeAnswerChecked] = useState(false);
+  const [zoomedImage, setZoomedImage] = useState<string | null>(null);
   const [subjectLimits, setSubjectLimits] = useState<Record<string, number>>({});
   const { confirm } = useDialog();
 
@@ -71,6 +72,8 @@ export default function ErrorBookPage() {
         item.question.toLowerCase().includes(q) ||
         item.courseName.toLowerCase().includes(q) ||
         subject.toLowerCase().includes(q) ||
+        (item.context && item.context.toLowerCase().includes(q)) ||
+        (item.options && item.options.some(o => o.toLowerCase().includes(q))) ||
         (item.back && item.back.toLowerCase().includes(q))
       );
     });
@@ -128,8 +131,17 @@ export default function ErrorBookPage() {
     );
   };
 
+  const isSingleItemMcq = (item: ErrorQuestionItem | null): boolean => {
+    return Boolean(item && item.type === 'mcq' && (item.isSingleItem || item.options?.length === 1));
+  };
+
   const isMcqCorrectlySolved = useMemo(() => {
     if (!activePracticeItem || activePracticeItem.type !== 'mcq') return false;
+    if (isSingleItemMcq(activePracticeItem)) {
+      const itemIsTrue = (activePracticeItem.correctAnswers || []).length > 0;
+      const expected = itemIsTrue ? 'VRAI' : 'FAUX';
+      return practiceSelected.length === 1 && practiceSelected[0] === expected;
+    }
     const correct = activePracticeItem.correctAnswers || [];
     if (correct.length !== practiceSelected.length) return false;
     return correct.every(c => practiceSelected.includes(c));
@@ -378,7 +390,167 @@ export default function ErrorBookPage() {
             {activePracticeItem.question}
           </h3>
 
-          {activePracticeItem.type === 'mcq' && activePracticeItem.options && (
+          {/* Mise en situation / Contexte clinique associé */}
+          {activePracticeItem.context && activePracticeItem.context.trim() && (
+            <div style={{
+              marginBottom: '1rem',
+              padding: '0.9rem 1.1rem',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: 'rgba(99, 102, 241, 0.06)',
+              border: '1px solid rgba(99, 102, 241, 0.25)',
+              borderLeft: '4px solid var(--accent-primary)',
+            }}>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent-primary)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '0.35rem' }}>
+                📋 Mise en situation
+              </div>
+              <div style={{ fontSize: '0.88rem', color: 'var(--text-primary)', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
+                {activePracticeItem.context}
+              </div>
+            </div>
+          )}
+
+          {/* Schémas / Images associés */}
+          {((activePracticeItem.images && activePracticeItem.images.length > 0) || activePracticeItem.image) && (
+            <div style={{ marginBottom: '1.1rem', display: 'flex', flexWrap: 'wrap', gap: '0.75rem', justifyContent: 'center' }}>
+              {(activePracticeItem.images && activePracticeItem.images.length > 0 ? activePracticeItem.images : [activePracticeItem.image!]).map((imgSrc, imgIdx) => (
+                <div
+                  key={imgIdx}
+                  onClick={() => setZoomedImage(imgSrc)}
+                  style={{
+                    cursor: 'zoom-in',
+                    borderRadius: '0.75rem',
+                    overflow: 'hidden',
+                    border: '1px solid var(--border-color)',
+                    backgroundColor: 'var(--bg-elevated)',
+                    maxHeight: '280px',
+                    maxWidth: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                  title="Cliquer pour agrandir le schéma"
+                >
+                  <img
+                    src={imgSrc}
+                    alt={`Schéma ${imgIdx + 1}`}
+                    style={{ maxWidth: '100%', maxHeight: '280px', objectFit: 'contain', display: 'block' }}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activePracticeItem.type === 'mcq' && activePracticeItem.options && isSingleItemMcq(activePracticeItem) ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', marginBottom: '1.25rem' }}>
+              <div style={{
+                padding: '0.9rem 1.1rem',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-color)',
+                fontSize: '0.93rem',
+                fontWeight: 500,
+                color: 'var(--text-primary)',
+                lineHeight: 1.5
+              }}>
+                {activePracticeItem.options[0]}
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.75rem' }}>
+                {(['VRAI', 'FAUX'] as const).map((choice) => {
+                  const isSelected = practiceSelected[0] === choice;
+                  const itemIsTrue = (activePracticeItem.correctAnswers || []).length > 0;
+                  const isRightChoice = choice === (itemIsTrue ? 'VRAI' : 'FAUX');
+
+                  let borderStyle = '1px solid var(--border-color)';
+                  let bgStyle = 'var(--bg-elevated)';
+                  let textStyle = 'var(--text-primary)';
+
+                  if (practiceAnswerChecked) {
+                    if (isRightChoice) {
+                      borderStyle = '1.5px solid var(--success)';
+                      bgStyle = 'var(--success-light)';
+                      textStyle = 'var(--success)';
+                    } else if (isSelected && !isRightChoice) {
+                      borderStyle = '1.5px solid var(--danger)';
+                      bgStyle = 'var(--danger-light)';
+                      textStyle = 'var(--danger)';
+                    }
+                  } else if (isSelected) {
+                    borderStyle = '1.5px solid var(--accent-primary)';
+                    bgStyle = 'var(--accent-light)';
+                    textStyle = 'var(--accent-primary)';
+                  }
+
+                  return (
+                    <button
+                      key={choice}
+                      type="button"
+                      onClick={() => {
+                        if (!practiceAnswerChecked) setPracticeSelected([choice]);
+                      }}
+                      style={{
+                        flex: 1,
+                        padding: '0.75rem 1rem',
+                        borderRadius: 'var(--radius-md)',
+                        border: borderStyle,
+                        background: bgStyle,
+                        color: textStyle,
+                        fontWeight: 700,
+                        fontSize: '0.9rem',
+                        cursor: practiceAnswerChecked ? 'default' : 'pointer',
+                        transition: 'all 0.15s ease'
+                      }}
+                    >
+                      {choice === 'VRAI' ? '✅ Vrai' : '❌ Faux'}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.25rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                {!practiceAnswerChecked ? (
+                  <button
+                    type="button"
+                    onClick={() => setPracticeAnswerChecked(true)}
+                    className="btn btn-primary"
+                    disabled={practiceSelected.length === 0}
+                    style={{ padding: '0.55rem 1.25rem', fontSize: '0.85rem' }}
+                  >
+                    Vérifier ma réponse
+                  </button>
+                ) : (
+                  <>
+                    {isMcqCorrectlySolved ? (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--success)', fontWeight: 600, fontSize: '0.88rem', flexWrap: 'wrap' }}>
+                        <CheckCircle2 size={18} /> Bravo, c'est la bonne réponse !
+                        <button
+                          onClick={() => handleRemoveOne(activePracticeItem.id)}
+                          className="btn btn-outline"
+                          style={{ marginLeft: '0.5rem', fontSize: '0.78rem', borderColor: 'var(--success)', color: 'var(--success)' }}
+                        >
+                          Retirer du carnet d'erreurs
+                        </button>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--danger)', fontSize: '0.88rem', flexWrap: 'wrap' }}>
+                        <AlertTriangle size={18} /> Encore une petite hésitation !
+                        <button
+                          onClick={() => {
+                            setPracticeSelected([]);
+                            setPracticeAnswerChecked(false);
+                          }}
+                          className="btn btn-outline"
+                          style={{ marginLeft: '0.5rem', fontSize: '0.78rem' }}
+                        >
+                          <RotateCcw size={13} /> Réessayer
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          ) : activePracticeItem.type === 'mcq' && activePracticeItem.options && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1.25rem' }}>
               {activePracticeItem.options.map((opt, i) => {
                 const isSelected = practiceSelected.includes(opt);
@@ -643,7 +815,7 @@ export default function ErrorBookPage() {
                               borderRadius: 'var(--radius-sm)',
                               textTransform: 'uppercase'
                             }}>
-                              {item.type === 'mcq' ? 'QCM' : 'Flashcard'}
+                              {item.type === 'mcq' ? (isSingleItemMcq(item) ? 'Item QCM' : 'QCM Complet') : 'Flashcard'}
                             </span>
                             <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 500 }}>
                               {item.courseName}
@@ -659,12 +831,95 @@ export default function ErrorBookPage() {
 
                         {/* Question body */}
                         <div style={{ flex: 1, marginBottom: '1rem' }}>
+                          {item.context && item.context.trim() && (
+                            <div style={{
+                              marginBottom: '0.55rem',
+                              padding: '0.5rem 0.7rem',
+                              borderRadius: 'var(--radius-sm)',
+                              background: 'rgba(99, 102, 241, 0.06)',
+                              borderLeft: '3px solid var(--accent-primary)',
+                              fontSize: '0.78rem',
+                              color: 'var(--text-secondary)',
+                              lineHeight: 1.45,
+                              maxHeight: '5.5em',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis'
+                            }}>
+                              <strong style={{ color: 'var(--accent-primary)' }}>📋 Contexte : </strong>
+                              {item.context}
+                            </div>
+                          )}
+
                           <p style={{ margin: 0, fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.5 }}>
                             {item.question}
                           </p>
 
-                          {/* MCQ Options preview if revealed */}
-                          {item.type === 'mcq' && item.options && isRevealed && (
+                          {isSingleItemMcq(item) && item.options?.[0] && (
+                            <div style={{
+                              marginTop: '0.6rem',
+                              padding: '0.55rem 0.75rem',
+                              borderRadius: 'var(--radius-sm)',
+                              background: 'var(--bg-elevated)',
+                              border: '1px solid var(--border-subtle)',
+                              fontSize: '0.84rem',
+                              color: 'var(--text-primary)',
+                              lineHeight: 1.45
+                            }}>
+                              {item.options[0]}
+                            </div>
+                          )}
+
+                          {((item.images && item.images.length > 0) || item.image) && (
+                            <div style={{ marginTop: '0.6rem', display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                              {(item.images && item.images.length > 0 ? item.images : [item.image!]).map((imgSrc, imgIdx) => (
+                                <img
+                                  key={imgIdx}
+                                  src={imgSrc}
+                                  alt={`Schéma ${imgIdx + 1}`}
+                                  onClick={() => setZoomedImage(imgSrc)}
+                                  style={{
+                                    maxHeight: '110px',
+                                    maxWidth: '100%',
+                                    objectFit: 'contain',
+                                    borderRadius: 'var(--radius-sm)',
+                                    border: '1px solid var(--border-subtle)',
+                                    cursor: 'zoom-in'
+                                  }}
+                                  title="Cliquer pour agrandir le schéma"
+                                />
+                              ))}
+                            </div>
+                          )}
+
+                          {/* MCQ Single-Item solution if revealed */}
+                          {item.type === 'mcq' && isSingleItemMcq(item) && isRevealed && (
+                            <div style={{
+                              marginTop: '0.65rem',
+                              padding: '0.5rem 0.75rem',
+                              borderRadius: 'var(--radius-sm)',
+                              fontSize: '0.82rem',
+                              fontWeight: 600,
+                              background: (item.correctAnswers?.length || 0) > 0 ? 'var(--success-light)' : 'var(--danger-light)',
+                              border: `1px solid ${(item.correctAnswers?.length || 0) > 0 ? 'rgba(16, 185, 129, 0.3)' : 'rgba(220, 38, 38, 0.3)'}`,
+                              color: (item.correctAnswers?.length || 0) > 0 ? 'var(--success)' : 'var(--danger)',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: '0.5rem'
+                            }}>
+                              <span>
+                                {(item.correctAnswers?.length || 0) > 0
+                                  ? '✅ VRAI (devait être coché)'
+                                  : '❌ FAUX (ne devait pas être coché)'}
+                              </span>
+                              <span style={{ fontSize: '0.72rem', opacity: 0.85 }}>
+                                {(item.userSelected?.length || 0) > 0 ? 'Coché par erreur' : 'Oublié'}
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Full MCQ Options preview if revealed */}
+                          {item.type === 'mcq' && !isSingleItemMcq(item) && item.options && isRevealed && (
                             <div style={{ marginTop: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                               {item.options.map((opt, oIdx) => {
                                 const isCorrect = item.correctAnswers?.includes(opt);
@@ -768,6 +1023,30 @@ export default function ErrorBookPage() {
               </section>
             );
           })}
+        </div>
+      )}
+
+      {/* Lightbox modal for zoomed schema/image */}
+      {zoomedImage && (
+        <div
+          onClick={() => setZoomedImage(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.82)',
+            zIndex: 9999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '2rem',
+            cursor: 'zoom-out'
+          }}
+        >
+          <img
+            src={zoomedImage}
+            alt="Schéma agrandi"
+            style={{ maxWidth: '95%', maxHeight: '90vh', objectFit: 'contain', borderRadius: '0.75rem' }}
+          />
         </div>
       )}
 
