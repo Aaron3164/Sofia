@@ -1381,6 +1381,7 @@ export async function askChatSofia(
   options?: {
     useWebSearch?: boolean;
     attachmentContext?: string;
+    attachmentImages?: { mimeType: string; data: string }[];
     coursesContext?: string;
     preferences?: AIPreferences;
     targetScopeId?: string;
@@ -1415,6 +1416,11 @@ RÈGLE D'OR DE PRIORITÉ :
     basePrompt += `DOCUMENT SPÉCIFIQUEMENT JOINT DANS CE MESSAGE :\n"""\n${compactCourseText(options.attachmentContext).slice(0, 100000)}\n"""\n\n`;
   }
 
+  const visionImages = (options?.attachmentImages || []).slice(0, 12);
+  if (visionImages.length > 0) {
+    basePrompt += `(Des captures visuelles de ${visionImages.length} page(s) contenant des cartes conceptuelles, schémas ou tableaux sont jointes à ce message. Lis et analyse attentivement tous leurs éléments textuels, flèches et relations en complément du texte.)\n\n`;
+  }
+
   const lastUserMsg = messages[messages.length - 1]?.content || '';
   const previousMessages = messages.slice(0, -1);
 
@@ -1433,15 +1439,27 @@ RÈGLE D'OR DE PRIORITÉ :
   const config: Record<string, any> = {
     temperature: 0.7,
     systemInstruction,
-    maxOutputTokens: 2500,
+    maxOutputTokens: 3250,
   };
 
   if (options?.useWebSearch) {
     config.tools = [{ googleSearch: {} }];
   }
 
+  const requestContents: any[] = visionImages.length > 0
+    ? [
+        basePrompt,
+        ...visionImages.map(img => ({
+          inlineData: {
+            mimeType: img.mimeType,
+            data: img.data
+          }
+        }))
+      ]
+    : [basePrompt];
+
   try {
-    const response = await callGeminiProxy(model, [basePrompt], config);
+    const response = await callGeminiProxy(model, requestContents, config);
     const resultText = response.text || '';
 
     const sources: { title: string; url: string }[] = [];

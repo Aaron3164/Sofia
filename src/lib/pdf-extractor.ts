@@ -581,3 +581,71 @@ export async function extractTextFromPDF(
   return result.text;
 }
 
+export interface PdfVisualPage {
+  pageNumber: number;
+  mimeType: string;
+  data: string; // raw base64 (without data:image/... prefix)
+}
+
+/**
+ * Extracts text AND renders pages that contain diagrams, concept maps, or sparse OCR text
+ * into lightweight JPEGs for ChatSofIA multimodal Vision.
+ */
+export async function extractPdfTextAndVisualPages(
+  file: File | Blob,
+  maxVisualPages = 6
+): Promise<{ text: string; visualPages: PdfVisualPage[] }> {
+  const text = await extractTextFromPDF(file);
+  const visualPages: PdfVisualPage[] = [];
+
+  try {
+    const pdfjsLib = await getPdfJs();
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const numPages = Math.min(pdf.numPages, 25);
+
+    const pageBlocks = text.split(/(?=--- Page \d+ ---)/g);
+    const pageTextByNum = new Map<number, string>();
+    for (const block of pageBlocks) {
+      const m = block.match(/^--- Page (\d+) ---\n([\s\S]*)$/);
+      if (m) {
+        pageTextByNum.set(Number(m[1]), m[2].trim());
+      }
+    }
+
+    for (let pageNum = 1; pageNum <= numPages && visualPages.length < maxVisualPages; pageNum++) {
+      const pText = pageTextByNum.get(pageNum) || '';
+      const hasVisualCue = /carte\s+conceptuelle|carte\s+de\s+l['’]an|cates?\s+corrig|sch[ée]ma|figure|r[ée]seau\s+cortical/i.test(pText);
+      const isSparseText = pText.length < 650;
+
+      if (!isSparseText && !hasVisualCue) continue;
+
+      const page = await pdf.getPage(pageNum);
+      const unscaled = page.getViewport({ scale: 1 });
+      const scale = Math.min(1.5, 1150 / Math.max(1, unscaled.width));
+      const viewport = page.getViewport({ scale });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) continue;
+
+      await page.render({ canvasContext: ctx, viewport } as any).promise;
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+      const base64 = dataUrl.split(',')[1];
+      if (base64) {
+        visualPages.push({
+          pageNumber: pageNum,
+          mimeType: 'image/jpeg',
+          data: base64
+        });
+      }
+    }
+  } catch (err) {
+    console.warn('[PDF Extractor] Visual page rendering failed (falling back to text only):', err);
+  }
+
+  return { text, visualPages };
+}
+

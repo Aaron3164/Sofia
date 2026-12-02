@@ -43,7 +43,7 @@ import {
   type SofiaChatSession
 } from '../lib/gemini';
 import { mdToHtml } from '../lib/markdown';
-import { extractTextFromPDF } from '../lib/pdf-extractor';
+import { extractPdfTextAndVisualPages, type PdfVisualPage } from '../lib/pdf-extractor';
 import { WysiwygEditor } from '../components/library/WysiwygEditor';
 import './ChatSofia.css';
 
@@ -108,8 +108,8 @@ export default function ChatSofia() {
   const [isLoading, setIsLoading] = useState(false);
   const [useWebSearch, setUseWebSearch] = useState(false);
 
-  // Attached files (supports multiple local PDFs / text files)
-  const [attachedFiles, setAttachedFiles] = useState<Array<{ name: string; content: string }>>([]);
+  // Attached files (supports multiple local PDFs / text files + Vision pages for schemas)
+  const [attachedFiles, setAttachedFiles] = useState<Array<{ name: string; content: string; visualPages?: PdfVisualPage[] }>>([]);
   const [isAttaching, setIsAttaching] = useState(false);
 
   // Course / Folder Target Selector state (supports multi-select across courses & folders)
@@ -333,20 +333,21 @@ export default function ChatSofia() {
     });
   };
 
-  // Handle file attachment (supports multiple local PDFs / text files)
+  // Handle file attachment (supports multiple local PDFs / text files + Vision pages for schemas)
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
 
     setIsAttaching(true);
     try {
-      const extracted: Array<{ name: string; content: string }> = [];
+      const extracted: Array<{ name: string; content: string; visualPages?: PdfVisualPage[] }> = [];
       for (const file of files) {
         if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
-          const text = await extractTextFromPDF(file);
+          const { text, visualPages } = await extractPdfTextAndVisualPages(file, 5);
           extracted.push({
             name: file.name,
-            content: text.slice(0, 120000)
+            content: text.slice(0, 120000),
+            visualPages
           });
         } else {
           const text = await file.text();
@@ -578,10 +579,15 @@ export default function ChatSofia() {
                 .join('\n\n');
             })();
 
+      const combinedAttachmentImages = currentAttachments
+        .flatMap(f => (f.visualPages || []).map(vp => ({ mimeType: vp.mimeType, data: vp.data })))
+        .slice(0, 12);
+
       // Call Chat SofIA Universal API
       const result = await askChatSofia(historyToPass, {
         useWebSearch,
         attachmentContext: combinedAttachmentContext,
+        attachmentImages: combinedAttachmentImages.length > 0 ? combinedAttachmentImages : undefined,
         coursesContext: relevantCoursesContext,
         preferences: profile?.preferences,
         targetScopeId: resolvedTargetScopeId
@@ -1020,7 +1026,10 @@ export default function ChatSofia() {
                     }}
                   >
                     <FileText size={12} color="var(--accent-primary)" />
-                    <span>{file.name}</span>
+                    <span>
+                      {file.name}
+                      {file.visualPages && file.visualPages.length > 0 ? ` (${file.visualPages.length} schéma${file.visualPages.length > 1 ? 's' : ''})` : ''}
+                    </span>
                     <button
                       type="button"
                       onClick={() => setAttachedFiles(prev => prev.filter(f => f.name !== file.name))}
