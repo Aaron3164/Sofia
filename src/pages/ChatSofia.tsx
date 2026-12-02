@@ -112,9 +112,17 @@ export default function ChatSofia() {
   const [attachedFile, setAttachedFile] = useState<{ name: string; content: string } | null>(null);
   const [isAttaching, setIsAttaching] = useState(false);
 
-  // Course / Folder Target Selector state (like PlanningCenter)
-  const [selectedTargetNode, setSelectedTargetNode] = useState<{ id: string; name: string; type: 'course' | 'folder' } | null>(null);
+  // Course / Folder Target Selector state (supports multi-select across courses & folders)
+  const [selectedTargetNodes, setSelectedTargetNodes] = useState<Array<{ id: string; name: string; type: 'course' | 'folder' }>>([]);
   const [isCourseSelectorOpen, setIsCourseSelectorOpen] = useState(false);
+
+  const toggleTargetNode = (target: { id: string; name: string; type: 'course' | 'folder' }) => {
+    setSelectedTargetNodes(prev =>
+      prev.some(t => t.id === target.id)
+        ? prev.filter(t => t.id !== target.id)
+        : [...prev, target]
+    );
+  };
   const [courseSearchQuery, setCourseSearchQuery] = useState('');
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
 
@@ -253,10 +261,11 @@ export default function ChatSofia() {
     setNewCourseTitle(inferTitleFromMarkdown(content));
     setCourseFolderSearch('');
     setCourseFolderCollapsed({});
-    if (selectedTargetNode?.type === 'folder') {
-      setNewCourseParentId(selectedTargetNode.id);
-    } else if (selectedTargetNode?.type === 'course') {
-      const targetCourseNode = nodes.find(n => n.id === selectedTargetNode.id);
+    const firstTarget = selectedTargetNodes[0];
+    if (firstTarget?.type === 'folder') {
+      setNewCourseParentId(firstTarget.id);
+    } else if (firstTarget?.type === 'course') {
+      const targetCourseNode = nodes.find(n => n.id === firstTarget.id);
       setNewCourseParentId(targetCourseNode?.parentId || '');
     } else {
       setNewCourseParentId('');
@@ -422,7 +431,7 @@ export default function ChatSofia() {
 
       // Retrieve relevant course excerpts from the student's imported PDFs & courses
       let relevantCoursesContext = '';
-      let resolvedTargetScopeId = selectedTargetNode?.id || 'chat_sofia_auto_rag';
+      let resolvedTargetScopeId = selectedTargetNodes[0]?.id || 'chat_sofia_auto_rag';
       try {
         const cloudData = await getCachedAllCourseData(profile?.id);
         const getCourseText = (node: FileNode) => {
@@ -443,38 +452,49 @@ export default function ChatSofia() {
           return { content, resume };
         };
 
-        if (selectedTargetNode) {
-          // Explicit Course or Folder Target selected by the student
-          if (selectedTargetNode.type === 'course') {
-            const targetCourse = nodes.find(n => n.id === selectedTargetNode.id);
+        if (selectedTargetNodes.length > 0) {
+          if (selectedTargetNodes.length === 1 && selectedTargetNodes[0].type === 'course') {
+            // Single course fast path (matches Google Context Cache with SubjectDetail)
+            const targetCourse = nodes.find(n => n.id === selectedTargetNodes[0].id);
             if (targetCourse) {
               const { content, resume } = getCourseText(targetCourse);
-              // Pass the exact raw course content with its exact courseId so Google Context Cache
-              // matches 100% with the cache created when studying this course in SubjectDetail!
               relevantCoursesContext = (content || resume || 'Aucun texte extrait pour ce cours.').substring(0, 300000);
               resolvedTargetScopeId = targetCourse.id;
             }
           } else {
-            const folderCourses = getDescendantCourses(selectedTargetNode.id);
+            // Multi-course / multi-folder aggregation (deduplicated)
+            const uniqueCourseMap = new Map<string, FileNode>();
+            for (const target of selectedTargetNodes) {
+              if (target.type === 'course') {
+                const cNode = nodes.find(n => n.id === target.id);
+                if (cNode) uniqueCourseMap.set(cNode.id, cNode);
+              } else {
+                for (const cNode of getDescendantCourses(target.id)) {
+                  uniqueCourseMap.set(cNode.id, cNode);
+                }
+              }
+            }
+
+            const selectedCourses = Array.from(uniqueCourseMap.values());
             const blocks: string[] = [];
             let totalChars = 0;
-            const maxFolderBudget = 120000; // Coherent ~30k token cap for folder context
+            const maxMultiBudget = 180000;
+            const perCourseCap = Math.max(15000, Math.floor(maxMultiBudget / Math.max(1, selectedCourses.length)));
 
-            for (const cNode of folderCourses) {
-              if (totalChars >= maxFolderBudget) break;
+            for (const cNode of selectedCourses) {
+              if (totalChars >= maxMultiBudget) break;
               const { content, resume } = getCourseText(cNode);
-              // Prioritize already-synthesized resume if studied, plus raw course excerpts for precision
               const textToUse = content || resume;
               if (textToUse) {
-                const slice = textToUse.slice(0, Math.max(15000, Math.floor(maxFolderBudget / Math.max(1, folderCourses.length))));
-                blocks.push(`--- COURS DU DOSSIER "${selectedTargetNode.name}" : ${cNode.name} (ID: ${cNode.id}) ---\n${slice}`);
+                const slice = textToUse.slice(0, perCourseCap);
+                blocks.push(`--- COURS SOURCE : ${cNode.name} (ID: ${cNode.id}) ---\n${slice}`);
                 totalChars += slice.length;
               }
             }
             if (blocks.length > 0) {
               relevantCoursesContext = blocks.join('\n\n');
             }
-            resolvedTargetScopeId = `folder_${selectedTargetNode.id}`;
+            resolvedTargetScopeId = `multi_${selectedCourses.map(c => c.id).sort().join('_').slice(0, 80)}`;
           }
         } else {
           // Automatic keyword scan across all courses
@@ -695,22 +715,26 @@ export default function ChatSofia() {
 
           <div className="chat-header-actions">
             <button
-              className={`web-search-toggle ${selectedTargetNode ? 'active' : ''}`}
+              className={`web-search-toggle ${selectedTargetNodes.length > 0 ? 'active' : ''}`}
               onClick={() => setIsCourseSelectorOpen(true)}
-              title="Cibler un cours ou un dossier précis de votre bibliothèque"
-              style={selectedTargetNode ? { borderColor: 'var(--accent-primary)', background: 'var(--accent-light)', color: 'var(--accent-primary)' } : undefined}
+              title="Cibler un ou plusieurs cours/dossiers de votre bibliothèque"
+              style={selectedTargetNodes.length > 0 ? { borderColor: 'var(--accent-primary)', background: 'var(--accent-light)', color: 'var(--accent-primary)' } : undefined}
             >
-              {selectedTargetNode?.type === 'folder' ? <Folder size={14} /> : <BookOpen size={14} />}
-              <span style={{ maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {selectedTargetNode ? selectedTargetNode.name : '+ Cibler un cours / dossier'}
+              {selectedTargetNodes.length === 1 && selectedTargetNodes[0].type === 'folder' ? <Folder size={14} /> : <BookOpen size={14} />}
+              <span style={{ maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {selectedTargetNodes.length === 0
+                  ? '+ Cibler des cours / dossiers'
+                  : selectedTargetNodes.length === 1
+                    ? selectedTargetNodes[0].name
+                    : `${selectedTargetNodes.length} sources ciblées`}
               </span>
-              {selectedTargetNode && (
+              {selectedTargetNodes.length > 0 && (
                 <span
                   onClick={(e) => {
                     e.stopPropagation();
-                    setSelectedTargetNode(null);
+                    setSelectedTargetNodes([]);
                   }}
-                  title="Retirer le ciblage"
+                  title="Retirer tout le ciblage"
                   style={{ display: 'inline-flex', alignItems: 'center', marginLeft: '0.2rem', opacity: 0.8 }}
                 >
                   <X size={13} />
@@ -912,21 +936,44 @@ export default function ChatSofia() {
 
         {/* INPUT FOOTER */}
         <div className="chat-input-footer">
-          {/* Active Course/Folder Target bar */}
-          {selectedTargetNode && (
-            <div className="chat-attached-bar" style={{ borderColor: 'var(--accent-primary)', backgroundColor: 'var(--accent-light)' }}>
-              <div className="chat-attached-name" style={{ color: 'var(--accent-primary)' }}>
-                {selectedTargetNode.type === 'folder' ? <Folder size={15} /> : <BookOpen size={15} />}
-                <span>
-                  {selectedTargetNode.type === 'folder' ? 'Dossier ciblé :' : 'Cours ciblé :'}{' '}
-                  <strong>{selectedTargetNode.name}</strong>
-                </span>
+          {/* Active Course/Folder Targets bar */}
+          {selectedTargetNodes.length > 0 && (
+            <div className="chat-attached-bar" style={{ borderColor: 'var(--accent-primary)', backgroundColor: 'var(--accent-light)', flexWrap: 'wrap', gap: '0.45rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', flex: 1 }}>
+                {selectedTargetNodes.map(target => (
+                  <span
+                    key={target.id}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      padding: '0.22rem 0.55rem',
+                      borderRadius: '999px',
+                      backgroundColor: 'var(--bg-secondary)',
+                      border: '1px solid rgba(225, 29, 72, 0.35)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.78rem',
+                      fontWeight: 600
+                    }}
+                  >
+                    {target.type === 'folder' ? <Folder size={12} color="var(--accent-primary)" /> : <BookOpen size={12} color="var(--accent-primary)" />}
+                    <span>{target.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleTargetNode(target)}
+                      title={`Retirer ${target.name}`}
+                      style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center' }}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
               </div>
               <button
                 className="chat-tool-btn"
-                style={{ width: '24px', height: '24px' }}
-                onClick={() => setSelectedTargetNode(null)}
-                title="Revenir à toute la bibliothèque"
+                style={{ width: '24px', height: '24px', flexShrink: 0 }}
+                onClick={() => setSelectedTargetNodes([])}
+                title="Retirer toutes les sources"
               >
                 <X size={14} />
               </button>
@@ -964,9 +1011,11 @@ export default function ChatSofia() {
               ref={textareaRef}
               className="chat-textarea"
               placeholder={
-                selectedTargetNode
-                  ? `Posez votre question sur « ${selectedTargetNode.name} »...`
-                  : "Posez votre question à SofIA (ex: concept, formule, méthodologie, code...)..."
+                selectedTargetNodes.length === 1
+                  ? `Posez votre question sur « ${selectedTargetNodes[0].name} »...`
+                  : selectedTargetNodes.length > 1
+                    ? `Posez votre question sur les ${selectedTargetNodes.length} sources sélectionnées...`
+                    : "Posez votre question à SofIA (ex: concept, formule, méthodologie, code...)..."
               }
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
@@ -976,11 +1025,11 @@ export default function ChatSofia() {
 
             <div className="chat-input-tools">
               <button
-                className={`chat-tool-btn ${selectedTargetNode ? 'active' : ''}`}
+                className={`chat-tool-btn ${selectedTargetNodes.length > 0 ? 'active' : ''}`}
                 onClick={() => setIsCourseSelectorOpen(true)}
                 disabled={isLoading}
-                title="Cibler un cours ou dossier de la bibliothèque"
-                style={{ color: selectedTargetNode ? 'var(--accent-primary)' : undefined }}
+                title="Cibler un ou plusieurs cours/dossiers de la bibliothèque"
+                style={{ color: selectedTargetNodes.length > 0 ? 'var(--accent-primary)' : undefined }}
               >
                 <BookOpen size={17} />
               </button>
@@ -1102,24 +1151,21 @@ export default function ChatSofia() {
               />
             </div>
 
-            {selectedTargetNode && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0.75rem', borderRadius: '0.5rem', backgroundColor: 'var(--accent-light)', border: '1px solid var(--accent-primary)', fontSize: '0.82rem' }}>
+            {selectedTargetNodes.length > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', padding: '0.5rem 0.75rem', borderRadius: '0.5rem', backgroundColor: 'var(--accent-light)', border: '1px solid var(--accent-primary)', fontSize: '0.82rem' }}>
                 <span style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>
-                  Actuel : {selectedTargetNode.name}
+                  {selectedTargetNodes.length} source{selectedTargetNodes.length > 1 ? 's' : ''} sélectionnée{selectedTargetNodes.length > 1 ? 's' : ''} : {selectedTargetNodes.map(t => t.name).join(', ')}
                 </span>
                 <button
-                  onClick={() => {
-                    setSelectedTargetNode(null);
-                    setIsCourseSelectorOpen(false);
-                  }}
-                  style={{ background: 'none', border: 'none', color: 'var(--accent-primary)', fontWeight: 700, cursor: 'pointer', fontSize: '0.78rem', textDecoration: 'underline' }}
+                  onClick={() => setSelectedTargetNodes([])}
+                  style={{ background: 'none', border: 'none', color: 'var(--accent-primary)', fontWeight: 700, cursor: 'pointer', fontSize: '0.78rem', textDecoration: 'underline', flexShrink: 0 }}
                 >
-                  Réinitialiser (Tout)
+                  Tout retirer
                 </button>
               </div>
             )}
 
-            <div style={{ maxHeight: '380px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.4rem', paddingRight: '0.25rem' }}>
+            <div style={{ maxHeight: '360px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.4rem', paddingRight: '0.25rem' }}>
               {courseSearchQuery.trim() ? (
                 (() => {
                   const q = courseSearchQuery.toLowerCase().trim();
@@ -1133,19 +1179,16 @@ export default function ChatSofia() {
                   }
                   return matched.map(item => {
                     const parentFolder = nodes.find(n => n.id === item.parentId);
+                    const isSelected = selectedTargetNodes.some(t => t.id === item.id);
                     return (
                       <div
                         key={item.id}
-                        onClick={() => {
-                          setSelectedTargetNode({ id: item.id, name: item.name, type: item.type });
-                          setIsCourseSelectorOpen(false);
-                          setCourseSearchQuery('');
-                        }}
+                        onClick={() => toggleTargetNode({ id: item.id, name: item.name, type: item.type })}
                         className="hover-lift"
                         style={{
                           padding: '0.65rem 0.85rem',
-                          backgroundColor: 'var(--bg-primary)',
-                          border: '1px solid var(--border-color)',
+                          backgroundColor: isSelected ? 'var(--accent-light)' : 'var(--bg-primary)',
+                          border: `1px solid ${isSelected ? 'var(--accent-primary)' : 'var(--border-color)'}`,
                           borderRadius: '0.5rem',
                           cursor: 'pointer',
                           display: 'flex',
@@ -1171,8 +1214,19 @@ export default function ChatSofia() {
                             )}
                           </div>
                         </div>
-                        <button className="btn btn-outline" style={{ fontSize: '0.72rem', padding: '0.25rem 0.55rem', height: 'auto', flexShrink: 0 }}>
-                          Cibler
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          style={{
+                            fontSize: '0.72rem',
+                            padding: '0.25rem 0.55rem',
+                            height: 'auto',
+                            flexShrink: 0,
+                            borderColor: isSelected ? 'var(--accent-primary)' : undefined,
+                            color: isSelected ? 'var(--accent-primary)' : undefined
+                          }}
+                        >
+                          {isSelected ? '✓ Ciblé' : 'Cibler'}
                         </button>
                       </div>
                     );
@@ -1189,19 +1243,26 @@ export default function ChatSofia() {
                   depth={0}
                   collapsedFolders={collapsedFolders}
                   onToggleFolder={toggleFolderCollapse}
-                  onSelectCourse={(course) => {
-                    setSelectedTargetNode({ id: course.id, name: course.name, type: 'course' });
-                    setIsCourseSelectorOpen(false);
-                    setCourseSearchQuery('');
-                  }}
-                  onSelectFolder={(folder) => {
-                    setSelectedTargetNode({ id: folder.id, name: folder.name, type: 'folder' });
-                    setIsCourseSelectorOpen(false);
-                    setCourseSearchQuery('');
-                  }}
+                  selectedIds={new Set(selectedTargetNodes.map(t => t.id))}
+                  onSelectCourse={(course) => toggleTargetNode({ id: course.id, name: course.name, type: 'course' })}
+                  onSelectFolder={(folder) => toggleTargetNode({ id: folder.id, name: folder.name, type: 'folder' })}
                   getDescendantCourses={getDescendantCourses}
                 />
               )}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', paddingTop: '0.35rem', borderTop: '1px solid var(--border-subtle)' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setIsCourseSelectorOpen(false);
+                  setCourseSearchQuery('');
+                }}
+                style={{ fontSize: '0.84rem', padding: '0.45rem 1rem' }}
+              >
+                {selectedTargetNodes.length > 0 ? `Valider (${selectedTargetNodes.length})` : 'Fermer'}
+              </button>
             </div>
           </div>
         </div>,
@@ -1549,6 +1610,7 @@ interface ChatCourseTreeSelectorProps {
   depth: number;
   collapsedFolders: Record<string, boolean>;
   onToggleFolder: (id: string) => void;
+  selectedIds: Set<string>;
   onSelectCourse: (course: FileNode) => void;
   onSelectFolder: (folder: FileNode) => void;
   getDescendantCourses: (folderId: string) => FileNode[];
@@ -1560,6 +1622,7 @@ function ChatCourseTreeSelector({
   depth,
   collapsedFolders,
   onToggleFolder,
+  selectedIds,
   onSelectCourse,
   onSelectFolder,
   getDescendantCourses,
@@ -1649,12 +1712,13 @@ function ChatCourseTreeSelector({
                     whiteSpace: 'nowrap',
                     opacity: descendantCourses.length === 0 ? 0.4 : 1,
                     borderColor: 'var(--accent-primary)',
-                    color: 'var(--accent-primary)'
+                    backgroundColor: selectedIds.has(node.id) ? 'var(--accent-primary)' : 'transparent',
+                    color: selectedIds.has(node.id) ? '#ffffff' : 'var(--accent-primary)'
                   }}
                   title={`Cibler les ${descendantCourses.length} cours de ce dossier`}
                 >
                   <FolderPlus size={12} />
-                  <span>Tout le dossier</span>
+                  <span>{selectedIds.has(node.id) ? '✓ Dossier ciblé' : 'Tout le dossier'}</span>
                 </button>
               </div>
 
@@ -1666,6 +1730,7 @@ function ChatCourseTreeSelector({
                     depth={depth + 1}
                     collapsedFolders={collapsedFolders}
                     onToggleFolder={onToggleFolder}
+                    selectedIds={selectedIds}
                     onSelectCourse={onSelectCourse}
                     onSelectFolder={onSelectFolder}
                     getDescendantCourses={getDescendantCourses}
@@ -1676,6 +1741,7 @@ function ChatCourseTreeSelector({
           );
         }
 
+        const isCourseSelected = selectedIds.has(node.id);
         return (
           <div
             key={node.id}
@@ -1683,8 +1749,8 @@ function ChatCourseTreeSelector({
             className="hover-lift"
             style={{
               padding: '0.5rem 0.75rem',
-              backgroundColor: 'var(--bg-primary)',
-              border: '1px solid var(--border-color)',
+              backgroundColor: isCourseSelected ? 'var(--accent-light)' : 'var(--bg-primary)',
+              border: `1px solid ${isCourseSelected ? 'var(--accent-primary)' : 'var(--border-color)'}`,
               borderRadius: '0.45rem',
               cursor: 'pointer',
               display: 'flex',
@@ -1702,9 +1768,16 @@ function ChatCourseTreeSelector({
             <button
               type="button"
               className="btn btn-outline"
-              style={{ fontSize: '0.7rem', padding: '0.2rem 0.5rem', height: 'auto', flexShrink: 0 }}
+              style={{
+                fontSize: '0.7rem',
+                padding: '0.2rem 0.5rem',
+                height: 'auto',
+                flexShrink: 0,
+                borderColor: isCourseSelected ? 'var(--accent-primary)' : undefined,
+                color: isCourseSelected ? 'var(--accent-primary)' : undefined
+              }}
             >
-              Cibler
+              {isCourseSelected ? '✓ Ciblé' : 'Cibler'}
             </button>
           </div>
         );
