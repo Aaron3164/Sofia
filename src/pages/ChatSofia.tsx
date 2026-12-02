@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   Send,
   Bot,
@@ -24,12 +25,16 @@ import {
   Folder,
   ChevronDown,
   Search,
-  FolderPlus
+  FolderPlus,
+  Download
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useDialog } from '../context/DialogContext';
 import { useFileSystem, type FileNode } from '../hooks/useFileSystem';
-import { getCachedAllCourseData } from '../lib/courseDataCache';
+import { getCachedAllCourseData, updateCachedCourseData } from '../lib/courseDataCache';
+import { exportContentToPDF } from '../lib/pdf-export';
+import { safeSetItem } from '../lib/storage';
+import { supabase } from '../lib/supabase';
 import {
   askChatSofia,
   generateChatTitle,
@@ -78,7 +83,8 @@ const STARTER_PROMPTS = [
 export default function ChatSofia() {
   const { user, profile } = useAuth();
   const { alert, confirm } = useDialog();
-  const { nodes } = useFileSystem();
+  const { nodes, addNode } = useFileSystem();
+  const navigate = useNavigate();
 
   const storageKey = `sofia_universal_chats_${user?.id || 'guest'}`;
 
@@ -213,6 +219,98 @@ export default function ChatSofia() {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  // Create course from assistant response modal state
+  const [courseModalMsg, setCourseModalMsg] = useState<string | null>(null);
+  const [newCourseTitle, setNewCourseTitle] = useState('');
+  const [newCourseParentId, setNewCourseParentId] = useState<string>('');
+  const [isCreatingCourse, setIsCreatingCourse] = useState(false);
+
+  const inferTitleFromMarkdown = (md: string): string => {
+    const headingMatch = md.match(/^#{1,3}\s+(.+)$/m);
+    if (headingMatch && headingMatch[1]) {
+      return headingMatch[1].replace(/[*_`=]/g, '').trim().slice(0, 80);
+    }
+    const currentSession = sessions.find(s => s.id === activeSessionId);
+    if (currentSession?.title && currentSession.title !== 'Nouvelle discussion') {
+      return currentSession.title.slice(0, 80);
+    }
+    return 'Fiche Chat Sof.IA';
+  };
+
+  const openCreateCourseModal = (content: string) => {
+    setCourseModalMsg(content);
+    setNewCourseTitle(inferTitleFromMarkdown(content));
+    if (selectedTargetNode?.type === 'folder') {
+      setNewCourseParentId(selectedTargetNode.id);
+    } else if (selectedTargetNode?.type === 'course') {
+      const targetCourseNode = nodes.find(n => n.id === selectedTargetNode.id);
+      setNewCourseParentId(targetCourseNode?.parentId || '');
+    } else {
+      setNewCourseParentId('');
+    }
+  };
+
+  const handleConfirmCreateCourse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!courseModalMsg || !newCourseTitle.trim() || isCreatingCourse) return;
+
+    setIsCreatingCourse(true);
+    try {
+      const cleanTitle = newCourseTitle.trim();
+      const parentId = newCourseParentId || null;
+      const newCourse = await addNode(cleanTitle, 'course', parentId);
+      const initialGenerations = { resume: courseModalMsg };
+      const virtualFileName = `${cleanTitle}.md`;
+
+      updateCachedCourseData(newCourse.id, {
+        extracted_content: courseModalMsg,
+        generations: initialGenerations,
+      });
+
+      safeSetItem(`aura_subject_${newCourse.id}`, JSON.stringify({
+        extractedContent: courseModalMsg,
+        generations: initialGenerations,
+        pdfUrl: null,
+        fileName: virtualFileName,
+        naiveAttachments: [],
+        customInstructions: '',
+      }));
+
+      if (user) {
+        const { error } = await supabase.from('course_data').upsert({
+          course_id: newCourse.id,
+          user_id: user.id,
+          extracted_content: courseModalMsg,
+          file_name: virtualFileName,
+          generations: initialGenerations,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'course_id' });
+
+        if (error) {
+          console.error('[ChatSofia] Erreur sauvegarde course_data:', error);
+        }
+      }
+
+      setCourseModalMsg(null);
+      navigate(`/subject/${newCourse.id}`);
+    } catch (err: any) {
+      console.error('Failed to create course from ChatSofia:', err);
+      alert(err?.message || 'Impossible de créer le cours pour le moment.');
+    } finally {
+      setIsCreatingCourse(false);
+    }
+  };
+
+  const handleExportResponsePdf = (content: string) => {
+    const title = inferTitleFromMarkdown(content);
+    exportContentToPDF({
+      title,
+      subtitle: profile?.plan === 'premium' ? 'Synthèse Chat Sof.IA' : 'Synthèse Chat Sof.IA - SofIA',
+      markdownContent: content,
+      isPremium: profile?.plan === 'premium',
+    });
   };
 
   // Handle file attachment
@@ -751,6 +849,24 @@ export default function ChatSofia() {
                           <Pencil size={13} />
                           <span>Modifier</span>
                         </button>
+
+                        <button
+                          className="chat-action-btn"
+                          onClick={() => handleExportResponsePdf(msg.content)}
+                          title="Exporter cette réponse en PDF vectoriel"
+                        >
+                          <Download size={13} />
+                          <span>Exporter PDF</span>
+                        </button>
+
+                        <button
+                          className="chat-action-btn"
+                          onClick={() => openCreateCourseModal(msg.content)}
+                          title="Créer un cours dans ma Bibliothèque à partir de cette réponse"
+                        >
+                          <FolderPlus size={13} />
+                          <span>Créer un cours</span>
+                        </button>
                       </div>
                     </div>
                   )}
@@ -1077,6 +1193,135 @@ export default function ChatSofia() {
               )}
             </div>
           </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Modal: Créer un cours à partir d'une réponse ChatSofIA */}
+      {courseModalMsg && createPortal(
+        <div
+          onClick={() => !isCreatingCourse && setCourseModalMsg(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.7)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 9999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem'
+          }}
+        >
+          <form
+            onSubmit={handleConfirmCreateCourse}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(460px, 100%)',
+              backgroundColor: 'var(--bg-secondary)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '1rem',
+              padding: '1.5rem',
+              boxShadow: '0 20px 50px rgba(0, 0, 0, 0.45)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1rem'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <FolderPlus size={18} color="var(--accent-primary)" />
+                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Transformer en cours
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCourseModalMsg(null)}
+                disabled={isCreatingCourse}
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '0.25rem' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              Le texte exact de cette réponse sera enregistré comme base source du cours (sans compression ni perte), prêt pour générer des Flashcards et QCM.
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+              <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Titre du cours
+              </label>
+              <input
+                type="text"
+                value={newCourseTitle}
+                onChange={(e) => setNewCourseTitle(e.target.value)}
+                placeholder="Ex : Insuffisance cardiaque gauche"
+                required
+                autoFocus
+                style={{
+                  width: '100%',
+                  padding: '0.65rem 0.85rem',
+                  borderRadius: '0.5rem',
+                  border: '1px solid var(--border-color)',
+                  backgroundColor: 'var(--bg-elevated)',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.9rem'
+                }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+              <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Dossier de destination
+              </label>
+              <select
+                value={newCourseParentId}
+                onChange={(e) => setNewCourseParentId(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '0.65rem 0.85rem',
+                  borderRadius: '0.5rem',
+                  border: '1px solid var(--border-color)',
+                  backgroundColor: 'var(--bg-elevated)',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.9rem'
+                }}
+              >
+                <option value="">📁 Racine (Bibliothèque)</option>
+                {nodes
+                  .filter(n => n.type === 'folder')
+                  .sort((a, b) => a.name.localeCompare(b.name))
+                  .map(folder => (
+                    <option key={folder.id} value={folder.id}>
+                      📁 {folder.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.25rem' }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setCourseModalMsg(null)}
+                disabled={isCreatingCourse}
+                style={{ fontSize: '0.85rem', padding: '0.5rem 1rem' }}
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={isCreatingCourse || !newCourseTitle.trim()}
+                style={{ fontSize: '0.85rem', padding: '0.5rem 1.15rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+              >
+                {isCreatingCourse ? <Loader2 size={15} className="animate-spin" /> : <FolderPlus size={15} />}
+                <span>{isCreatingCourse ? 'Création...' : 'Créer et ouvrir'}</span>
+              </button>
+            </div>
+          </form>
         </div>,
         document.body
       )}
