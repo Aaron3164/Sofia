@@ -1,22 +1,26 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { 
   BookX, Trash2, CheckCircle2, RotateCcw, Search, 
-  Eye, EyeOff, AlertTriangle, Check, Folder, Layers, ChevronDown
+  Eye, EyeOff, AlertTriangle, Check, Folder, Layers, ChevronDown, ExternalLink, ListChecks
 } from 'lucide-react';
 import { ErrorBookService, type ErrorQuestionItem } from '../lib/ErrorBookService';
 import { useDialog } from '../context/DialogContext';
 import { useFileSystem } from '../hooks/useFileSystem';
 
 export default function ErrorBookPage() {
+  const navigate = useNavigate();
   const { nodes, getNode } = useFileSystem();
   const [errors, setErrors] = useState<ErrorQuestionItem[]>(() => ErrorBookService.getErrors());
   const [filterType, setFilterType] = useState<'all' | 'mcq' | 'flashcard'>('all');
   const [selectedFolderFilter, setSelectedFolderFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+  const [fullMcqExpandedIds, setFullMcqExpandedIds] = useState<Record<string, boolean>>({});
   const [activePracticeItem, setActivePracticeItem] = useState<ErrorQuestionItem | null>(null);
   const [practiceSelected, setPracticeSelected] = useState<string[]>([]);
   const [practiceAnswerChecked, setPracticeAnswerChecked] = useState(false);
+  const [practiceShowFullMcq, setPracticeShowFullMcq] = useState(false);
   const [zoomedImage, setZoomedImage] = useState<string | null>(null);
   const [subjectLimits, setSubjectLimits] = useState<Record<string, number>>({});
   const { confirm } = useDialog();
@@ -117,11 +121,23 @@ export default function ErrorBookPage() {
     setRevealedIds(prev => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const toggleFullMcqExpanded = (id: string) => {
+    setFullMcqExpandedIds(prev => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const navigateToSource = (item: ErrorQuestionItem) => {
+    if (!item.courseId) return;
+    const node = nodes.find(n => n.id === item.courseId);
+    const isAnnaleSource = item.isAnnale ?? Boolean(node?.name.startsWith('🎓'));
+    navigate(isAnnaleSource ? `/annale/${item.courseId}` : `/subject/${item.courseId}`);
+  };
+
   // Practice Mode functions
   const startPractice = (item: ErrorQuestionItem) => {
     setActivePracticeItem(item);
     setPracticeSelected([]);
     setPracticeAnswerChecked(false);
+    setPracticeShowFullMcq(false);
   };
 
   const togglePracticeOption = (opt: string) => {
@@ -368,14 +384,32 @@ export default function ErrorBookPage() {
           border: '1.5px solid var(--accent-primary)',
           boxShadow: '0 12px 32px rgba(225, 29, 72, 0.12)',
         }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
               <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--accent-primary)', background: 'var(--accent-light)', padding: '0.2rem 0.6rem', borderRadius: 'var(--radius-full)' }}>
                 Entraînement direct
               </span>
-              <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                {activePracticeItem.courseName}
-              </span>
+              <button
+                type="button"
+                onClick={() => navigateToSource(activePracticeItem)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  fontSize: '0.82rem',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.3rem',
+                  textDecoration: 'underline',
+                  textDecorationColor: 'var(--border-color)'
+                }}
+                title="Ouvrir le cours / l'annale source"
+              >
+                <span>{activePracticeItem.courseName}</span>
+                <ExternalLink size={12} />
+              </button>
             </div>
             <button
               onClick={() => setActivePracticeItem(null)}
@@ -549,6 +583,50 @@ export default function ErrorBookPage() {
                   </>
                 )}
               </div>
+
+              {activePracticeItem.fullMcqOptions && activePracticeItem.fullMcqOptions.length > 1 && (
+                <div style={{ marginTop: '0.35rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setPracticeShowFullMcq(v => !v)}
+                    className="btn btn-outline"
+                    style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                  >
+                    <ListChecks size={14} />
+                    <span>{practiceShowFullMcq ? 'Masquer QCM complet' : 'Voir QCM complet'}</span>
+                  </button>
+
+                  {practiceShowFullMcq && (
+                    <div style={{ marginTop: '0.65rem', display: 'flex', flexDirection: 'column', gap: '0.35rem', padding: '0.75rem', borderRadius: 'var(--radius-md)', background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}>
+                      <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '0.15rem' }}>
+                        Propositions du QCM source :
+                      </span>
+                      {activePracticeItem.fullMcqOptions.map((opt, idx) => {
+                        const isTrue = activePracticeItem.fullMcqCorrectAnswers?.includes(opt);
+                        return (
+                          <div
+                            key={idx}
+                            style={{
+                              fontSize: '0.82rem',
+                              padding: '0.35rem 0.55rem',
+                              borderRadius: 'var(--radius-sm)',
+                              background: practiceAnswerChecked && isTrue ? 'var(--success-light)' : 'var(--bg-secondary)',
+                              color: practiceAnswerChecked && isTrue ? 'var(--success)' : 'var(--text-secondary)',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: '0.5rem'
+                            }}
+                          >
+                            <span>{opt}</span>
+                            {practiceAnswerChecked && isTrue && <Check size={13} color="var(--success)" />}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : activePracticeItem.type === 'mcq' && activePracticeItem.options && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1.25rem' }}>
@@ -817,9 +895,29 @@ export default function ErrorBookPage() {
                             }}>
                               {item.type === 'mcq' ? (isSingleItemMcq(item) ? 'Item QCM' : 'QCM Complet') : 'Flashcard'}
                             </span>
-                            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                              {item.courseName}
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() => navigateToSource(item)}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                padding: 0,
+                                fontSize: '0.78rem',
+                                color: 'var(--text-muted)',
+                                fontWeight: 500,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.25rem',
+                                textDecoration: 'underline',
+                                textDecorationColor: 'var(--border-subtle)',
+                                textAlign: 'left'
+                              }}
+                              title="Ouvrir le cours / l'annale source"
+                            >
+                              <span>{item.courseName}</span>
+                              <ExternalLink size={11} />
+                            </button>
                           </div>
 
                           {item.failCount > 1 && (
@@ -915,6 +1013,48 @@ export default function ErrorBookPage() {
                               <span style={{ fontSize: '0.72rem', opacity: 0.85 }}>
                                 {(item.userSelected?.length || 0) > 0 ? 'Coché par erreur' : 'Oublié'}
                               </span>
+                            </div>
+                          )}
+
+                          {/* Full QCM preview toggle for isolated items */}
+                          {item.type === 'mcq' && isSingleItemMcq(item) && item.fullMcqOptions && item.fullMcqOptions.length > 1 && (
+                            <div style={{ marginTop: '0.6rem' }}>
+                              <button
+                                type="button"
+                                onClick={() => toggleFullMcqExpanded(item.id)}
+                                className="btn btn-outline"
+                                style={{ padding: '0.25rem 0.55rem', fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                              >
+                                <ListChecks size={12} />
+                                <span>{fullMcqExpandedIds[item.id] ? 'Masquer QCM complet' : 'Voir QCM complet'}</span>
+                              </button>
+
+                              {fullMcqExpandedIds[item.id] && (
+                                <div style={{ marginTop: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.3rem', padding: '0.55rem', borderRadius: 'var(--radius-sm)', background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}>
+                                  {item.fullMcqOptions.map((opt, oIdx) => {
+                                    const isTrue = item.fullMcqCorrectAnswers?.includes(opt);
+                                    return (
+                                      <div
+                                        key={oIdx}
+                                        style={{
+                                          fontSize: '0.78rem',
+                                          padding: '0.3rem 0.5rem',
+                                          borderRadius: 'var(--radius-sm)',
+                                          background: isRevealed && isTrue ? 'var(--success-light)' : 'var(--bg-secondary)',
+                                          color: isRevealed && isTrue ? 'var(--success)' : 'var(--text-secondary)',
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'space-between',
+                                          gap: '0.4rem'
+                                        }}
+                                      >
+                                        <span>{opt}</span>
+                                        {isRevealed && isTrue && <Check size={12} color="var(--success)" />}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
                             </div>
                           )}
 

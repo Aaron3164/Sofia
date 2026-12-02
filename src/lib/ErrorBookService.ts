@@ -10,6 +10,7 @@ export interface ErrorQuestionItem {
   type: 'mcq' | 'flashcard';
   courseId: string;
   courseName: string;
+  isAnnale?: boolean;
   folderPath?: string[];
   question: string;
   context?: string; // Mise en situation / cas clinique associé
@@ -19,6 +20,8 @@ export interface ErrorQuestionItem {
   userSelected?: string[];
   explanation?: string;
   isSingleItem?: boolean; // true = item isolé (Vrai/Faux), false/undefined = QCM complet
+  fullMcqOptions?: string[]; // Toutes les propositions A-E du QCM source pour "Voir QCM complet"
+  fullMcqCorrectAnswers?: string[]; // Bonnes réponses complètes du QCM source
   // Pour les Flashcards / QCM avec schémas :
   front?: string;
   back?: string;
@@ -138,6 +141,7 @@ export const ErrorBookService = {
   addMCQError(params: {
     courseId: string;
     courseName: string;
+    isAnnale?: boolean;
     question: string;
     options: string[];
     correctAnswers: string[];
@@ -147,6 +151,8 @@ export const ErrorBookService = {
     context?: string;
     images?: string[];
     isSingleItem?: boolean;
+    fullMcqOptions?: string[];
+    fullMcqCorrectAnswers?: string[];
   }): void {
     const list = this.getErrors();
     const isSingle = Boolean(params.isSingleItem && params.options.length === 1);
@@ -167,6 +173,7 @@ export const ErrorBookService = {
       const existing = list[existingIndex];
       list[existingIndex] = {
         ...existing,
+        isAnnale: params.isAnnale ?? existing.isAnnale,
         userSelected: params.userSelected,
         options: params.options,
         correctAnswers: params.correctAnswers,
@@ -176,6 +183,8 @@ export const ErrorBookService = {
         images: cleanImages || existing.images,
         image: cleanImages?.[0] || existing.image,
         isSingleItem: isSingle || undefined,
+        fullMcqOptions: params.fullMcqOptions || existing.fullMcqOptions,
+        fullMcqCorrectAnswers: params.fullMcqCorrectAnswers || existing.fullMcqCorrectAnswers,
         failedAt: new Date().toISOString(),
         failCount: (existing.failCount || 1) + 1,
       };
@@ -185,6 +194,7 @@ export const ErrorBookService = {
         type: 'mcq',
         courseId: params.courseId,
         courseName: params.courseName,
+        isAnnale: params.isAnnale,
         question: params.question,
         context: params.context,
         options: params.options,
@@ -195,12 +205,106 @@ export const ErrorBookService = {
         images: cleanImages,
         image: cleanImages?.[0],
         isSingleItem: isSingle || undefined,
+        fullMcqOptions: params.fullMcqOptions,
+        fullMcqCorrectAnswers: params.fullMcqCorrectAnswers,
         failedAt: new Date().toISOString(),
         failCount: 1,
       });
     }
 
     this.saveErrors(list);
+  },
+
+  isOptionInErrorBook(courseId: string, question: string, optionText: string): boolean {
+    const list = this.getErrors();
+    const qTrim = question.trim();
+    const optTrim = optionText.trim();
+    return list.some(item => {
+      if (item.type !== 'mcq' || item.courseId !== courseId || item.question.trim() !== qTrim) return false;
+      return Boolean(item.options?.some(o => o.trim() === optTrim));
+    });
+  },
+
+  toggleOptionInErrorBook(params: {
+    courseId: string;
+    courseName: string;
+    isAnnale?: boolean;
+    question: string;
+    option: string;
+    optionIsCorrect: boolean;
+    optionWasSelected: boolean;
+    allOptions: string[];
+    allCorrectAnswers: string[];
+    explanation?: string;
+    context?: string;
+    images?: string[];
+  }): boolean {
+    const list = this.getErrors();
+    const qTrim = params.question.trim();
+    const optTrim = params.option.trim();
+
+    // 1. Check if this option is inside an existing full-QCM entry
+    const fullIdx = list.findIndex(
+      item =>
+        item.type === 'mcq' &&
+        !item.isSingleItem &&
+        item.courseId === params.courseId &&
+        item.question.trim() === qTrim &&
+        item.options?.some(o => o.trim() === optTrim)
+    );
+
+    if (fullIdx >= 0) {
+      const entry = list[fullIdx];
+      const remainingOptions = (entry.options || []).filter(o => o.trim() !== optTrim);
+      if (remainingOptions.length === 0) {
+        list.splice(fullIdx, 1);
+      } else {
+        list[fullIdx] = {
+          ...entry,
+          fullMcqOptions: entry.fullMcqOptions || params.allOptions,
+          fullMcqCorrectAnswers: entry.fullMcqCorrectAnswers || params.allCorrectAnswers,
+          options: remainingOptions,
+          correctAnswers: (entry.correctAnswers || []).filter(o => o.trim() !== optTrim),
+          userSelected: (entry.userSelected || []).filter(o => o.trim() !== optTrim),
+        };
+      }
+      this.saveErrors(list);
+      return false;
+    }
+
+    // 2. Check if this option exists as an isolated single-item entry
+    const singleIdx = list.findIndex(
+      item =>
+        item.type === 'mcq' &&
+        item.isSingleItem &&
+        item.courseId === params.courseId &&
+        item.question.trim() === qTrim &&
+        item.options?.[0]?.trim() === optTrim
+    );
+
+    if (singleIdx >= 0) {
+      list.splice(singleIdx, 1);
+      this.saveErrors(list);
+      return false;
+    }
+
+    // 3. Otherwise, add this option as an isolated single-item entry (with full QCM backup for "Voir QCM complet")
+    this.addMCQError({
+      courseId: params.courseId,
+      courseName: params.courseName,
+      isAnnale: params.isAnnale,
+      question: params.question,
+      options: [params.option],
+      correctAnswers: params.optionIsCorrect ? [params.option] : [],
+      userSelected: params.optionWasSelected ? [params.option] : [],
+      explanation: params.explanation,
+      context: params.context,
+      images: params.images,
+      isSingleItem: true,
+      fullMcqOptions: params.allOptions,
+      fullMcqCorrectAnswers: params.allCorrectAnswers,
+    });
+    return true;
   },
 
   addFlashcardError(params: {

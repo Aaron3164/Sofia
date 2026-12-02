@@ -8,7 +8,7 @@ import {
   safeParseJsonWithRecovery,
   type OpenQuestionEvaluation 
 } from '../../lib/gemini';
-import { BookOpen, Loader2, Sparkles, RotateCcw, MapPin, Undo2, CheckCircle2, BookX } from 'lucide-react';
+import { BookOpen, Loader2, Sparkles, RotateCcw, MapPin, Undo2, CheckCircle2, BookX, BookPlus } from 'lucide-react';
 import { AIProgressCard } from '../common/AIProgressCard';
 import { ErrorBookService } from '../../lib/ErrorBookService';
 import { computeExamScore, upsertGradeEverywhere, stripHeavyImagesFromMcqs, type GradeRecord } from '../../lib/gradesService';
@@ -61,6 +61,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
   documentContext 
 }) => {
   const { profile } = useAuth();
+  const isAnnaleSource = Boolean(window.location.pathname.includes('/annale/') || courseName?.startsWith('🎓'));
   
   // Persistence logic (Stored in localStorage so completion, answers, and grades persist across page reloads & navigation)
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, string[]>>(() => {
@@ -133,8 +134,14 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
   const [isLoadingCorrections, setIsLoadingCorrections] = useState(false);
   const [showDetailedPanel, setShowDetailedPanel] = useState(false);
   const [zoomedImage, setZoomedImage] = useState<string | null>(null);
-  const [fullMcqAddedIndices, setFullMcqAddedIndices] = useState<Record<number, boolean>>({});
+  const [, setErrorBookVersion] = useState(0);
   const [dailyUsage, setDailyUsage] = useState<number>(0);
+
+  useEffect(() => {
+    const refreshErrorBook = () => setErrorBookVersion(v => v + 1);
+    window.addEventListener('sofia-error-book-updated', refreshErrorBook);
+    return () => window.removeEventListener('sofia-error-book-updated', refreshErrorBook);
+  }, []);
   const lastSavedGradeIdRef = useRef<string | null>(
     courseId ? localStorage.getItem(`aura_mcq_grade_id_${courseId}`) : null
   );
@@ -556,54 +563,28 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
     return undefined;
   };
 
-  const handleAddFullMcqToErrorBook = (q: MCQ, qIndex: number) => {
-    if (!courseId || !courseName) return;
-    const correctOpts = getCorrectAnswers(q);
-    const correctTexts = q.options.filter((opt, i) => isCorrectOption(correctOpts, opt, i));
-    ErrorBookService.addMCQError({
-      courseId,
-      courseName,
-      question: q.question,
-      options: q.options,
-      correctAnswers: correctTexts,
-      userSelected: selectedAnswers[qIndex] || [],
-      explanation: q.explanation || detailedCorrections[qIndex],
-      context: getQuestionContextForErrorBook(q),
-      images: getQuestionImagesForErrorBook(q),
-      isSingleItem: false,
-    });
-    setFullMcqAddedIndices(prev => ({ ...prev, [qIndex]: true }));
-  };
-
   const handleValidate = async () => {
     setShowResults(true);
 
-    // Par défaut, enregistrer uniquement les items fautifs dans le Carnet d'Erreurs (zéro token IA)
+    // Enregistrer automatiquement tout QCM comportant au moins 1 erreur dans le Carnet d'Erreurs
     if (courseId && courseName && wrongQuestions.length > 0) {
       wrongQuestions.forEach(({ q, idx }) => {
         const correctOpts = getCorrectAnswers(q);
-        const userSel = selectedAnswers[idx] || [];
-        const qContext = getQuestionContextForErrorBook(q);
-        const qImages = getQuestionImagesForErrorBook(q);
-        const qExplanation = q.explanation || detailedCorrections[idx];
-
-        q.options.forEach((opt, oIdx) => {
-          const optIsCorrect = isCorrectOption(correctOpts, opt, oIdx);
-          const optWasSelected = userSel.includes(opt);
-          if (optIsCorrect !== optWasSelected) {
-            ErrorBookService.addMCQError({
-              courseId,
-              courseName,
-              question: q.question,
-              options: [opt],
-              correctAnswers: optIsCorrect ? [opt] : [],
-              userSelected: optWasSelected ? [opt] : [],
-              explanation: qExplanation,
-              context: qContext,
-              images: qImages,
-              isSingleItem: true,
-            });
-          }
+        const correctTexts = q.options.filter((opt, i) => isCorrectOption(correctOpts, opt, i));
+        ErrorBookService.addMCQError({
+          courseId,
+          courseName,
+          isAnnale: isAnnaleSource,
+          question: q.question,
+          options: q.options,
+          correctAnswers: correctTexts,
+          userSelected: selectedAnswers[idx] || [],
+          explanation: q.explanation || detailedCorrections[idx],
+          context: getQuestionContextForErrorBook(q),
+          images: getQuestionImagesForErrorBook(q),
+          isSingleItem: false,
+          fullMcqOptions: q.options,
+          fullMcqCorrectAnswers: correctTexts,
         });
       });
     }
@@ -1611,82 +1592,94 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                     bgColor = 'var(--bg-elevated)';
                   }
 
+                  const inErrorBook =
+                    showResults && courseId
+                      ? ErrorBookService.isOptionInErrorBook(courseId, q.question, option)
+                      : false;
+
                   return (
-                    <button
-                      key={oIndex}
-                      onClick={() => handleSelect(qIndex, option)}
-                      disabled={showResults}
-                      style={{
-                        padding: '1rem',
-                        textAlign: 'left',
-                        borderRadius: '0.5rem',
-                        border: `1px solid ${borderColor}`,
-                        backgroundColor: bgColor,
-                        cursor: showResults ? 'default' : 'pointer',
-                        transition: 'all 0.2s',
-                        color: 'var(--text-primary)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.75rem',
-                        position: 'relative'
-                      }}
-                    >
-                      <div style={{ 
-                        width: '18px', height: '18px', flexShrink: 0, 
-                        border: `2px solid ${isSelected ? (showResults && !isCorrect ? 'var(--danger)' : 'var(--accent-primary)') : 'var(--text-secondary)'}`, 
-                        borderRadius: '4px',
-                        backgroundColor: isSelected ? (showResults && !isCorrect ? 'var(--danger)' : 'var(--accent-primary)') : 'transparent',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center'
-                      }}>
-                        {isSelected && <div style={{ width: '10px', height: '10px', backgroundColor: 'white', clipPath: 'polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%)' }} />}
-                      </div>
-                      <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-                        <span>{option}</span>
-                        {showResults && feedbackText && (
-                          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: borderColor, marginTop: '0.25rem' }}>
-                            {feedbackText}
-                          </span>
-                        )}
-                      </div>
-                    </button>
+                    <div key={oIndex} style={{ display: 'flex', alignItems: 'stretch', gap: '0.45rem' }}>
+                      <button
+                        onClick={() => handleSelect(qIndex, option)}
+                        disabled={showResults}
+                        style={{
+                          flex: 1,
+                          padding: '1rem',
+                          textAlign: 'left',
+                          borderRadius: '0.5rem',
+                          border: `1px solid ${borderColor}`,
+                          backgroundColor: bgColor,
+                          cursor: showResults ? 'default' : 'pointer',
+                          transition: 'all 0.2s',
+                          color: 'var(--text-primary)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.75rem',
+                          position: 'relative'
+                        }}
+                      >
+                        <div style={{ 
+                          width: '18px', height: '18px', flexShrink: 0, 
+                          border: `2px solid ${isSelected ? (showResults && !isCorrect ? 'var(--danger)' : 'var(--accent-primary)') : 'var(--text-secondary)'}`, 
+                          borderRadius: '4px',
+                          backgroundColor: isSelected ? (showResults && !isCorrect ? 'var(--danger)' : 'var(--accent-primary)') : 'transparent',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center'
+                        }}>
+                          {isSelected && <div style={{ width: '10px', height: '10px', backgroundColor: 'white', clipPath: 'polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%)' }} />}
+                        </div>
+                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+                          <span>{option}</span>
+                          {showResults && feedbackText && (
+                            <span style={{ fontSize: '0.75rem', fontWeight: 600, color: borderColor, marginTop: '0.25rem' }}>
+                              {feedbackText}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+
+                      {showResults && courseId && courseName && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const correctTexts = q.options.filter((opt, i) => isCorrectOption(correctOpts, opt, i));
+                            ErrorBookService.toggleOptionInErrorBook({
+                              courseId,
+                              courseName,
+                              isAnnale: isAnnaleSource,
+                              question: q.question,
+                              option,
+                              optionIsCorrect: isCorrect,
+                              optionWasSelected: isSelected,
+                              allOptions: q.options,
+                              allCorrectAnswers: correctTexts,
+                              explanation: q.explanation || detailedCorrections[qIndex],
+                              context: getQuestionContextForErrorBook(q),
+                              images: getQuestionImagesForErrorBook(q),
+                            });
+                          }}
+                          title={inErrorBook ? "Retirer cet item du carnet d'erreurs" : "Ajouter cet item au carnet d'erreurs"}
+                          aria-label={inErrorBook ? "Retirer cet item du carnet d'erreurs" : "Ajouter cet item au carnet d'erreurs"}
+                          style={{
+                            width: '38px',
+                            flexShrink: 0,
+                            borderRadius: '0.5rem',
+                            border: `1px solid ${inErrorBook ? 'rgba(225, 29, 72, 0.35)' : 'var(--border-subtle)'}`,
+                            backgroundColor: inErrorBook ? 'rgba(225, 29, 72, 0.1)' : 'var(--bg-elevated)',
+                            color: inErrorBook ? 'var(--accent-primary)' : 'var(--text-muted)',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            transition: 'all 0.15s ease',
+                            opacity: inErrorBook ? 1 : 0.72
+                          }}
+                        >
+                          {inErrorBook ? <BookX size={15} /> : <BookPlus size={15} />}
+                        </button>
+                      )}
+                    </div>
                   );
                 })}
-              </div>
-            )}
-
-            {/* Manual option to add the entire QCM (all items A-E) to the Error Book when at least 1 item was wrong */}
-            {showResults && !isOpen && !isLabeling && qcmErrors > 0 && courseId && courseName && (
-              <div style={{ marginTop: '0.85rem', display: 'flex', justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  onClick={() => handleAddFullMcqToErrorBook(q, qIndex)}
-                  disabled={Boolean(fullMcqAddedIndices[qIndex])}
-                  className="btn btn-outline"
-                  style={{
-                    fontSize: '0.78rem',
-                    padding: '0.4rem 0.85rem',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                    borderColor: fullMcqAddedIndices[qIndex] ? 'var(--success)' : 'var(--border-color)',
-                    color: fullMcqAddedIndices[qIndex] ? 'var(--success)' : 'var(--text-secondary)',
-                    backgroundColor: fullMcqAddedIndices[qIndex] ? 'var(--success-light)' : 'transparent',
-                    cursor: fullMcqAddedIndices[qIndex] ? 'default' : 'pointer'
-                  }}
-                  title="Seuls les items faux ont été ajoutés par défaut. Cliquez ici pour ajouter aussi le QCM complet."
-                >
-                  {fullMcqAddedIndices[qIndex] ? (
-                    <>
-                      <CheckCircle2 size={14} />
-                      <span>Tout le QCM ajouté au carnet</span>
-                    </>
-                  ) : (
-                    <>
-                      <BookX size={14} />
-                      <span>Mettre tout le QCM dans le carnet d'erreurs</span>
-                    </>
-                  )}
-                </button>
               </div>
             )}
 
@@ -1745,7 +1738,6 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
               setLabelingEvaluations({});
               setManualLabelingScores({});
               setDetailedCorrections({});
-              setFullMcqAddedIndices({});
               setShowDetailedPanel(false);
               lastSavedGradeIdRef.current = null;
               if (courseId) {
