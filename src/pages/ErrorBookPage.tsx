@@ -183,12 +183,12 @@ export default function ErrorBookPage() {
               width: '32px', 
               height: '32px', 
               borderRadius: 'var(--radius-sm)', 
-              background: 'rgba(225, 29, 72, 0.12)', 
-              border: '1px solid rgba(225, 29, 72, 0.25)', 
+              background: 'rgba(99, 102, 241, 0.12)', 
+              border: '1px solid rgba(99, 102, 241, 0.25)', 
               display: 'flex', 
               alignItems: 'center', 
               justifyContent: 'center', 
-              color: 'var(--accent-primary)' 
+              color: '#818cf8' 
             }}>
               <BookX size={18} />
             </div>
@@ -206,7 +206,7 @@ export default function ErrorBookPage() {
             <button 
               onClick={handleClearAll}
               className="btn btn-outline"
-              style={{ fontSize: '0.82rem', color: 'var(--danger)', borderColor: 'rgba(229, 72, 77, 0.25)' }}
+              style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', borderColor: 'var(--border-color)' }}
             >
               <Trash2 size={14} /> Vider le carnet
             </button>
@@ -218,7 +218,7 @@ export default function ErrorBookPage() {
       {subjectsList.length > 0 && (
         <div style={{ marginBottom: '1.25rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-            <Folder size={14} color="var(--accent-primary)" />
+            <Folder size={14} color="#818cf8" />
             <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
               Filtrer par matière / dossier :
             </span>
@@ -228,9 +228,9 @@ export default function ErrorBookPage() {
               type="button"
               onClick={() => setSelectedFolderFilter('all')}
               style={{
-                background: selectedFolderFilter === 'all' ? 'var(--accent-primary)' : 'var(--bg-elevated)',
-                color: selectedFolderFilter === 'all' ? '#ffffff' : 'var(--text-secondary)',
-                border: selectedFolderFilter === 'all' ? '1px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
+                background: selectedFolderFilter === 'all' ? 'rgba(99, 102, 241, 0.18)' : 'var(--bg-elevated)',
+                color: selectedFolderFilter === 'all' ? '#a5b4fc' : 'var(--text-secondary)',
+                border: selectedFolderFilter === 'all' ? '1px solid rgba(99, 102, 241, 0.45)' : '1px solid var(--border-subtle)',
                 padding: '0.35rem 0.8rem',
                 borderRadius: 'var(--radius-full)',
                 fontSize: '0.78rem',
@@ -255,9 +255,9 @@ export default function ErrorBookPage() {
                   type="button"
                   onClick={() => setSelectedFolderFilter(subj.name)}
                   style={{
-                    background: isSelected ? 'var(--accent-primary)' : 'var(--bg-elevated)',
-                    color: isSelected ? '#ffffff' : 'var(--text-secondary)',
-                    border: isSelected ? '1px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
+                    background: isSelected ? 'rgba(99, 102, 241, 0.18)' : 'var(--bg-elevated)',
+                    color: isSelected ? '#a5b4fc' : 'var(--text-secondary)',
+                    border: isSelected ? '1px solid rgba(99, 102, 241, 0.45)' : '1px solid var(--border-subtle)',
                     padding: '0.35rem 0.8rem',
                     borderRadius: 'var(--radius-full)',
                     fontSize: '0.78rem',
@@ -272,8 +272,8 @@ export default function ErrorBookPage() {
                   <Folder size={12} />
                   <span>{subj.name}</span>
                   <span style={{ 
-                    background: isSelected ? 'rgba(255,255,255,0.2)' : 'rgba(225, 29, 72, 0.1)', 
-                    color: isSelected ? '#ffffff' : 'var(--accent-primary)',
+                    background: isSelected ? 'rgba(99, 102, 241, 0.25)' : 'rgba(148, 163, 184, 0.12)', 
+                    color: isSelected ? '#c7d2fe' : 'var(--text-muted)',
                     padding: '0.1rem 0.35rem', 
                     borderRadius: '999px',
                     fontSize: '0.68rem',
@@ -381,12 +381,12 @@ export default function ErrorBookPage() {
           padding: '1.5rem',
           borderRadius: 'var(--radius-xl)',
           background: 'var(--bg-secondary)',
-          border: '1.5px solid var(--accent-primary)',
-          boxShadow: '0 12px 32px rgba(225, 29, 72, 0.12)',
+          border: '1px solid rgba(99, 102, 241, 0.45)',
+          boxShadow: '0 12px 32px rgba(0, 0, 0, 0.22)',
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', gap: '0.5rem', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--accent-primary)', background: 'var(--accent-light)', padding: '0.2rem 0.6rem', borderRadius: 'var(--radius-full)' }}>
+              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#a5b4fc', background: 'rgba(99, 102, 241, 0.14)', padding: '0.2rem 0.6rem', borderRadius: 'var(--radius-full)' }}>
                 Entraînement direct
               </span>
               <button
@@ -431,10 +431,10 @@ export default function ErrorBookPage() {
               padding: '0.9rem 1.1rem',
               borderRadius: 'var(--radius-md)',
               backgroundColor: 'rgba(99, 102, 241, 0.06)',
-              border: '1px solid rgba(99, 102, 241, 0.25)',
-              borderLeft: '4px solid var(--accent-primary)',
+              border: '1px solid rgba(99, 102, 241, 0.22)',
+              borderLeft: '4px solid #6366f1',
             }}>
-              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent-primary)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '0.35rem' }}>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#818cf8', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '0.35rem' }}>
                 📋 Mise en situation
               </div>
               <div style={{ fontSize: '0.88rem', color: 'var(--text-primary)', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
@@ -844,15 +844,15 @@ export default function ErrorBookPage() {
                   borderBottom: '1px solid var(--border-subtle)'
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                    <Folder size={17} color="var(--accent-primary)" />
+                    <Folder size={17} color="#818cf8" />
                     <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                       {subjectName}
                     </h2>
                     <span style={{
                       fontSize: '0.75rem',
                       fontWeight: 600,
-                      color: 'var(--accent-primary)',
-                      background: 'var(--accent-light)',
+                      color: '#a5b4fc',
+                      background: 'rgba(99, 102, 241, 0.14)',
                       padding: '0.15rem 0.5rem',
                       borderRadius: 'var(--radius-full)'
                     }}>
@@ -886,9 +886,9 @@ export default function ErrorBookPage() {
                             <span style={{ 
                               fontSize: '0.7rem', 
                               fontWeight: 600, 
-                              color: item.type === 'mcq' ? '#f59e0b' : 'var(--accent-primary)',
-                              background: item.type === 'mcq' ? 'rgba(245, 158, 11, 0.12)' : 'var(--accent-light)',
-                              border: `1px solid ${item.type === 'mcq' ? 'rgba(245, 158, 11, 0.25)' : 'var(--accent-glow)'}`,
+                              color: item.type === 'mcq' ? '#f59e0b' : '#818cf8',
+                              background: item.type === 'mcq' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(99, 102, 241, 0.12)',
+                              border: `1px solid ${item.type === 'mcq' ? 'rgba(245, 158, 11, 0.25)' : 'rgba(99, 102, 241, 0.25)'}`,
                               padding: '0.15rem 0.45rem', 
                               borderRadius: 'var(--radius-sm)',
                               textTransform: 'uppercase'
@@ -921,7 +921,7 @@ export default function ErrorBookPage() {
                           </div>
 
                           {item.failCount > 1 && (
-                            <span style={{ fontSize: '0.72rem', color: 'var(--danger)', fontWeight: 600, background: 'var(--danger-light)', padding: '0.15rem 0.45rem', borderRadius: 'var(--radius-sm)' }}>
+                            <span style={{ fontSize: '0.72rem', color: '#fbbf24', fontWeight: 600, background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.22)', padding: '0.15rem 0.45rem', borderRadius: 'var(--radius-sm)' }}>
                               Raté {item.failCount}x
                             </span>
                           )}
@@ -935,7 +935,7 @@ export default function ErrorBookPage() {
                               padding: '0.5rem 0.7rem',
                               borderRadius: 'var(--radius-sm)',
                               background: 'rgba(99, 102, 241, 0.06)',
-                              borderLeft: '3px solid var(--accent-primary)',
+                              borderLeft: '3px solid #6366f1',
                               fontSize: '0.78rem',
                               color: 'var(--text-secondary)',
                               lineHeight: 1.45,
@@ -943,7 +943,7 @@ export default function ErrorBookPage() {
                               overflow: 'hidden',
                               textOverflow: 'ellipsis'
                             }}>
-                              <strong style={{ color: 'var(--accent-primary)' }}>📋 Contexte : </strong>
+                              <strong style={{ color: '#818cf8' }}>📋 Contexte : </strong>
                               {item.context}
                             </div>
                           )}
@@ -1117,8 +1117,8 @@ export default function ErrorBookPage() {
                             <button
                               type="button"
                               onClick={() => startPractice(item)}
-                              className="btn btn-primary"
-                              style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem' }}
+                              className="btn btn-outline"
+                              style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem', borderColor: 'rgba(99, 102, 241, 0.35)', color: '#a5b4fc', backgroundColor: 'rgba(99, 102, 241, 0.08)' }}
                             >
                               <RotateCcw size={13} /> Re-tester
                             </button>

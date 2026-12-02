@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { 
-  explainMCQErrors, 
-  getDailyUsage, 
-  evaluateOpenQuestionAnswer, 
+import {
+  explainMCQErrors,
+  getDailyUsage,
+  evaluateOpenQuestionAnswer,
   evaluateLabelingAnswer,
   safeParseJsonWithRecovery,
-  type OpenQuestionEvaluation 
+  type OpenQuestionEvaluation
 } from '../../lib/gemini';
 import { BookOpen, Loader2, Sparkles, RotateCcw, MapPin, Undo2, CheckCircle2, BookX, BookPlus } from 'lucide-react';
 import { AIProgressCard } from '../common/AIProgressCard';
@@ -54,15 +54,15 @@ const cleanExplanation = (text: string): string => {
   return cleaned.trim();
 };
 
-export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({ 
-  data, 
-  courseId, 
+export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
+  data,
+  courseId,
   courseName,
-  documentContext 
+  documentContext
 }) => {
   const { profile } = useAuth();
   const isAnnaleSource = Boolean(window.location.pathname.includes('/annale/') || courseName?.startsWith('🎓'));
-  
+
   // Persistence logic (Stored in localStorage so completion, answers, and grades persist across page reloads & navigation)
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, string[]>>(() => {
     if (courseId) {
@@ -115,7 +115,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
   });
 
   const [evaluatingIndices, setEvaluatingIndices] = useState<Record<number, boolean>>({});
-  
+
   const [showResults, setShowResults] = useState(() => {
     if (courseId) {
       return localStorage.getItem(`aura_mcq_results_${courseId}`) === 'true';
@@ -245,18 +245,18 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
 
   const handleSelect = (qIndex: number, option: string) => {
     if (showResults) return;
-    
+
     setSelectedAnswers(prev => {
       const currentSelected = prev[qIndex] || [];
       const isSelected = currentSelected.includes(option);
-      
+
       let newSelected;
       if (isSelected) {
         newSelected = currentSelected.filter(item => item !== option);
       } else {
         newSelected = [...currentSelected, option];
       }
-      
+
       return { ...prev, [qIndex]: newSelected };
     });
   };
@@ -269,18 +269,18 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
     return [raw.toString()];
   };
 
-  const normalize = (s: string) => 
+  const normalize = (s: string) =>
     s.toString()
-     .trim()
-     .toLowerCase()
-     .normalize("NFD")
-     .replace(/[\u0300-\u036f]/g, "") // Enlever les accents
-     .replace(/[^a-z0-9]/g, ''); // Garder uniquement l'essentiel (alphanumérique)
+      .trim()
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "") // Enlever les accents
+      .replace(/[^a-z0-9]/g, ''); // Garder uniquement l'essentiel (alphanumérique)
 
   const isCorrectOption = (correctOpts: string[], option: string, oIndex: number) => {
     const normalizedOption = normalize(option);
     const letters = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
-    
+
     // Determine whether the numbers are 0-based (contains "0") or 1-based (all > 0)
     const isZeroBased = correctOpts.some(c => c?.toString().trim() === '0');
 
@@ -288,10 +288,10 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
       if (c === null || c === undefined) return false;
       const cStr = c.toString().trim();
       const normalizedC = normalize(cStr);
-      
+
       // 1. Match par texte direct (normalisé)
       if (normalizedC !== '' && normalizedC === normalizedOption) return true;
-      
+
       // 2. Match par index numérique strict
       if (/^\d+$/.test(cStr)) {
         const val = parseInt(cStr, 10);
@@ -306,7 +306,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
 
       // 3. Match par lettre ("a", "b", "c"...)
       if (normalizedC.length === 1 && normalizedC === letters[oIndex]) return true;
-      
+
       return false;
     });
   };
@@ -339,7 +339,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
     if (!q || isOpenQuestion(q) || isLabelingQuestion(q)) return 0;
     const selected = selectedAnswers[qIndex] || [];
     const correctOpts = getCorrectAnswers(q);
-    
+
     // Count errors across all options:
     // - Option correct not selected = 1 error (omission)
     // - Option incorrect selected = 1 error (fausse addition)
@@ -393,8 +393,8 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
 
     setEvaluatingIndices(prev => ({ ...prev, [qIndex]: true }));
     try {
-      const items = (q.itemsToPlace && q.itemsToPlace.length > 0) 
-        ? q.itemsToPlace 
+      const items = (q.itemsToPlace && q.itemsToPlace.length > 0)
+        ? q.itemsToPlace
         : pins.map(p => p.label);
       const evalResult = await evaluateLabelingAnswer(
         q.question,
@@ -466,7 +466,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
           const parsed = JSON.parse(saved);
           if (parsed.extractedContent) ctx = parsed.extractedContent;
         }
-      } catch {}
+      } catch { }
     }
 
     if (!ctx) {
@@ -516,7 +516,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
     lastSavedGradeIdRef.current = gradeId;
     try {
       safeSetItem(`aura_mcq_grade_id_${courseId}`, gradeId);
-    } catch {}
+    } catch { }
 
     const isAnnale = courseName.startsWith('🎓') || courseName.toLowerCase().includes('annale');
 
@@ -614,10 +614,10 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
       )}
 
       {showResults && (
-        <div className="glass-panel fade-in" style={{ 
-          padding: '2rem', 
-          borderRadius: '1.25rem', 
-          backgroundColor: 'var(--bg-elevated)', 
+        <div className="glass-panel fade-in" style={{
+          padding: '2rem',
+          borderRadius: '1.25rem',
+          backgroundColor: 'var(--bg-elevated)',
           textAlign: 'center',
           boxShadow: 'var(--shadow-md)',
           display: 'flex',
@@ -625,52 +625,52 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
           alignItems: 'center',
           gap: '1rem'
         }}>
-            {qcmCount > 0 ? (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <h2 style={{ margin: 0, fontSize: '1.75rem', fontWeight: 800 }}>
-                  Score QCM : {score} / {qcmCount}
-                </h2>
-                <span style={{ 
-                  padding: '0.25rem 0.75rem', 
-                  borderRadius: '2rem', 
-                  fontSize: '0.9rem', 
-                  fontWeight: 800,
-                  backgroundColor: score === qcmCount ? 'var(--success-light)' : (score >= qcmCount / 2 ? 'var(--accent-light)' : 'var(--danger-light)'),
-                  color: score === qcmCount ? 'var(--success)' : (score >= qcmCount / 2 ? 'var(--accent-primary)' : 'var(--danger)')
-                }}>
-                  {Math.round((score / qcmCount) * 100)}%
+          {qcmCount > 0 ? (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <h2 style={{ margin: 0, fontSize: '1.75rem', fontWeight: 800 }}>
+                Score QCM : {score} / {qcmCount}
+              </h2>
+              <span style={{
+                padding: '0.25rem 0.75rem',
+                borderRadius: '2rem',
+                fontSize: '0.9rem',
+                fontWeight: 800,
+                backgroundColor: score === qcmCount ? 'var(--success-light)' : (score >= qcmCount / 2 ? 'var(--accent-light)' : 'var(--danger-light)'),
+                color: score === qcmCount ? 'var(--success)' : (score >= qcmCount / 2 ? 'var(--accent-primary)' : 'var(--danger)')
+              }}>
+                {Math.round((score / qcmCount) * 100)}%
+              </span>
+            </div>
+          ) : labelingCount > 0 ? (
+            <h2 style={{ margin: 0, fontSize: '1.6rem', fontWeight: 800 }}>
+              Épreuve de Légendage & Schémas ({labelingCount} question{labelingCount > 1 ? 's' : ''})
+            </h2>
+          ) : (
+            <h2 style={{ margin: 0, fontSize: '1.6rem', fontWeight: 800 }}>
+              Épreuve Rédactionnelle ({openCount} question{openCount > 1 ? 's' : ''})
+            </h2>
+          )}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'center', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+            {openCount > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <span>✍️ {openCount} rédactionnelle{openCount > 1 ? 's' : ''}</span>
+                <span>•</span>
+                <span style={{ color: evaluatedOpenCount === openCount ? 'var(--success)' : 'var(--accent-primary)', fontWeight: 700 }}>
+                  {evaluatedOpenCount}/{openCount} évaluée{evaluatedOpenCount > 1 ? 's' : ''} IA
                 </span>
               </div>
-            ) : labelingCount > 0 ? (
-              <h2 style={{ margin: 0, fontSize: '1.6rem', fontWeight: 800 }}>
-                Épreuve de Légendage & Schémas ({labelingCount} question{labelingCount > 1 ? 's' : ''})
-              </h2>
-            ) : (
-              <h2 style={{ margin: 0, fontSize: '1.6rem', fontWeight: 800 }}>
-                Épreuve Rédactionnelle ({openCount} question{openCount > 1 ? 's' : ''})
-              </h2>
             )}
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'center', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-              {openCount > 0 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <span>✍️ {openCount} rédactionnelle{openCount > 1 ? 's' : ''}</span>
-                  <span>•</span>
-                  <span style={{ color: evaluatedOpenCount === openCount ? 'var(--success)' : 'var(--accent-primary)', fontWeight: 700 }}>
-                    {evaluatedOpenCount}/{openCount} évaluée{evaluatedOpenCount > 1 ? 's' : ''} IA
-                  </span>
-                </div>
-              )}
-              {labelingCount > 0 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <span>📍 {labelingCount} légendage{labelingCount > 1 ? 's' : ''} sur schéma</span>
-                  <span>•</span>
-                  <span style={{ color: evaluatedLabelingCount === labelingCount ? 'var(--success)' : '#34d399', fontWeight: 700 }}>
-                    {evaluatedLabelingCount}/{labelingCount} évalué{evaluatedLabelingCount > 1 ? 's' : ''}
-                  </span>
-                </div>
-              )}
-            </div>
+            {labelingCount > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <span>📍 {labelingCount} légendage{labelingCount > 1 ? 's' : ''} sur schéma</span>
+                <span>•</span>
+                <span style={{ color: evaluatedLabelingCount === labelingCount ? 'var(--success)' : '#34d399', fontWeight: 700 }}>
+                  {evaluatedLabelingCount}/{labelingCount} évalué{evaluatedLabelingCount > 1 ? 's' : ''}
+                </span>
+              </div>
+            )}
+          </div>
 
           {qcmCount > 0 && (
             wrongQuestions.length > 0 ? (
@@ -708,7 +708,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                     <>
                       <BookOpen size={18} />
                       <span>
-                        {Object.keys(detailedCorrections).length > 0 
+                        {Object.keys(detailedCorrections).length > 0
                           ? (showDetailedPanel ? 'Masquer la correction détaillée' : 'Afficher la correction détaillée')
                           : (isQuotaReached ? `Limite atteinte (${dailyUsage}/${maxGenerations})` : `Voir la correction détaillée (${wrongQuestions.length} item${wrongQuestions.length > 1 ? 's' : ''})`)}
                       </span>
@@ -753,7 +753,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
               const correction = detailedCorrections[idx];
               if (!correction) return null;
               return (
-                <div 
+                <div
                   key={idx}
                   style={{
                     padding: '1.1rem 1.25rem',
@@ -765,14 +765,14 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                   <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-primary)', marginBottom: '0.4rem' }}>
                     Question {idx + 1} : {q.question}
                   </div>
-                  <div style={{ 
-                    fontSize: '0.92rem', 
-                    color: 'var(--text-primary)', 
-                    lineHeight: '1.6', 
-                    backgroundColor: 'var(--bg-elevated)', 
-                    padding: '0.75rem 1rem', 
+                  <div style={{
+                    fontSize: '0.92rem',
+                    color: 'var(--text-primary)',
+                    lineHeight: '1.6',
+                    backgroundColor: 'var(--bg-elevated)',
+                    padding: '0.75rem 1rem',
                     borderRadius: '0.5rem',
-                    borderLeft: '3px solid var(--accent-primary)' 
+                    borderLeft: '3px solid var(--accent-primary)'
                   }}>
                     {cleanExplanation(correction)}
                   </div>
@@ -799,21 +799,21 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
         const selectedPinItemIdx = activePinSelection[qIndex] ?? 0;
 
         return (
-          <div 
-            key={qIndex} 
-            className="glass-panel" 
-            style={{ 
-              padding: '1.5rem', 
+          <div
+            key={qIndex}
+            className="glass-panel"
+            style={{
+              padding: '1.5rem',
               borderRadius: '1rem',
               border: showResults && !isOpen && !isLabeling
-                ? (qcmScore === 1 
-                    ? '1px solid rgba(16, 185, 129, 0.4)' 
-                    : (qcmScore > 0 ? '1px solid rgba(245, 158, 11, 0.4)' : '1px solid rgba(239, 68, 68, 0.4)'))
-                : (showResults && isOpen && openEval?.status === 'correct' 
-                    ? '1px solid rgba(16, 185, 129, 0.4)' 
-                    : (showResults && isLabeling && (labelEval?.status === 'correct' || manualLabelingScores[qIndex] === 1)
-                        ? '1px solid rgba(16, 185, 129, 0.4)'
-                        : undefined))
+                ? (qcmScore === 1
+                  ? '1px solid rgba(16, 185, 129, 0.4)'
+                  : (qcmScore > 0 ? '1px solid rgba(245, 158, 11, 0.4)' : '1px solid rgba(239, 68, 68, 0.4)'))
+                : (showResults && isOpen && openEval?.status === 'correct'
+                  ? '1px solid rgba(16, 185, 129, 0.4)'
+                  : (showResults && isLabeling && (labelEval?.status === 'correct' || manualLabelingScores[qIndex] === 1)
+                    ? '1px solid rgba(16, 185, 129, 0.4)'
+                    : undefined))
             }}
           >
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', marginBottom: '1rem' }}>
@@ -824,16 +824,16 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                     borderRadius: '1rem',
                     fontSize: '0.75rem',
                     fontWeight: 700,
-                    backgroundColor: isLabeling 
-                      ? 'rgba(16, 185, 129, 0.15)' 
+                    backgroundColor: isLabeling
+                      ? 'rgba(16, 185, 129, 0.15)'
                       : (isOpen ? 'rgba(168, 85, 247, 0.15)' : 'rgba(59, 130, 246, 0.15)'),
-                    color: isLabeling 
-                      ? '#34d399' 
+                    color: isLabeling
+                      ? '#34d399'
                       : (isOpen ? '#c084fc' : '#60a5fa'),
                     border: '1px solid var(--border-color)'
                   }}>
-                    {isLabeling 
-                      ? '📍 Légendage / Placement sur schéma' 
+                    {isLabeling
+                      ? '📍 Légendage / Placement sur schéma'
                       : (isOpen ? '✍️ Question Rédactionnelle / QROC' : '☑️ QCM')}
                   </span>
                 </div>
@@ -841,17 +841,17 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
               </div>
 
               {showResults && !isOpen && !isLabeling && (
-                <span style={{ 
-                  padding: '0.2rem 0.6rem', 
-                  borderRadius: '1rem', 
-                  fontSize: '0.75rem', 
+                <span style={{
+                  padding: '0.2rem 0.6rem',
+                  borderRadius: '1rem',
+                  fontSize: '0.75rem',
                   fontWeight: 700,
                   flexShrink: 0,
-                  backgroundColor: qcmScore === 1 
-                    ? 'var(--success-light)' 
+                  backgroundColor: qcmScore === 1
+                    ? 'var(--success-light)'
                     : (qcmScore > 0 ? 'var(--accent-light)' : 'var(--danger-light)'),
-                  color: qcmScore === 1 
-                    ? 'var(--success)' 
+                  color: qcmScore === 1
+                    ? 'var(--success)'
                     : (qcmScore > 0 ? 'var(--accent-primary)' : 'var(--danger)')
                 }}>
                   {qcmErrors === 0 && 'Sans erreur (+1 pt)'}
@@ -862,30 +862,30 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
               )}
 
               {showResults && isLabeling && (
-                <span style={{ 
-                  padding: '0.2rem 0.6rem', 
-                  borderRadius: '1rem', 
-                  fontSize: '0.75rem', 
+                <span style={{
+                  padding: '0.2rem 0.6rem',
+                  borderRadius: '1rem',
+                  fontSize: '0.75rem',
                   fontWeight: 700,
                   flexShrink: 0,
-                  backgroundColor: labelEval 
+                  backgroundColor: labelEval
                     ? (labelEval.status === 'correct' ? 'var(--success-light)' : (labelEval.status === 'partial' ? 'var(--accent-light)' : 'var(--danger-light)'))
                     : (manualLabelingScores[qIndex] === 1 ? 'var(--success-light)' : (manualLabelingScores[qIndex] === 0.5 ? 'var(--accent-light)' : (manualLabelingScores[qIndex] === 0 ? 'var(--danger-light)' : 'rgba(16, 185, 129, 0.15)'))),
                   color: labelEval
                     ? (labelEval.status === 'correct' ? 'var(--success)' : (labelEval.status === 'partial' ? 'var(--accent-primary)' : 'var(--danger)'))
                     : (manualLabelingScores[qIndex] === 1 ? 'var(--success)' : (manualLabelingScores[qIndex] === 0.5 ? 'var(--accent-primary)' : (manualLabelingScores[qIndex] === 0 ? 'var(--danger)' : '#34d399')))
                 }}>
-                  {labelEval 
-                    ? `${labelEval.grade} / ${labelEval.maxGrade}` 
+                  {labelEval
+                    ? `${labelEval.grade} / ${labelEval.maxGrade}`
                     : (manualLabelingScores[qIndex] !== undefined ? `${manualLabelingScores[qIndex]} pt(s)` : `${currentPins.length}/${itemsToPlace.length} placé(s)`)}
                 </span>
               )}
 
               {showResults && isOpen && openEval && (
-                <span style={{ 
-                  padding: '0.2rem 0.6rem', 
-                  borderRadius: '1rem', 
-                  fontSize: '0.75rem', 
+                <span style={{
+                  padding: '0.2rem 0.6rem',
+                  borderRadius: '1rem',
+                  fontSize: '0.75rem',
                   fontWeight: 700,
                   flexShrink: 0,
                   backgroundColor: openEval.status === 'correct' ? 'var(--success-light)' : (openEval.status === 'partial' ? 'var(--accent-light)' : 'var(--danger-light)'),
@@ -895,7 +895,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                 </span>
               )}
             </div>
-            
+
             {/* Mise en situation / Cas clinique / Énoncé préalable du problème */}
             {q.context && q.context.trim() && (
               <div style={{
@@ -956,7 +956,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                 ))}
               </div>
             )}
-            
+
             {/* Open question response OR MCQ options */}
             {isOpen ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0.5rem' }}>
@@ -1212,26 +1212,26 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '0.4rem',
-                            backgroundColor: isCurrentActive 
-                              ? '#34d39925' 
+                            backgroundColor: isCurrentActive
+                              ? '#34d39925'
                               : (isPlaced ? 'var(--bg-elevated)' : 'var(--bg-primary)'),
-                            color: isCurrentActive 
-                              ? '#34d399' 
+                            color: isCurrentActive
+                              ? '#34d399'
                               : (isPlaced ? 'var(--text-primary)' : 'var(--text-secondary)'),
-                            border: isCurrentActive 
-                              ? '2px solid #34d399' 
+                            border: isCurrentActive
+                              ? '2px solid #34d399'
                               : (isPlaced ? '1px solid rgba(16, 185, 129, 0.4)' : '1px dashed var(--border-color)')
                           }}
                         >
                           {isPlaced ? (
                             <CheckCircle2 size={14} style={{ color: '#34d399' }} />
                           ) : (
-                            <span style={{ 
-                              display: 'inline-block', 
-                              width: '8px', 
-                              height: '8px', 
-                              borderRadius: '50%', 
-                              backgroundColor: isCurrentActive ? '#34d399' : 'var(--text-muted)' 
+                            <span style={{
+                              display: 'inline-block',
+                              width: '8px',
+                              height: '8px',
+                              borderRadius: '50%',
+                              backgroundColor: isCurrentActive ? '#34d399' : 'var(--text-muted)'
                             }} />
                           )}
                           <span>{item}</span>
@@ -1250,7 +1250,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                 {/* 2. Interactive Image Canvas */}
                 {((q.images && q.images.length > 0) || q.image) ? (
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                    <div 
+                    <div
                       style={{
                         position: 'relative',
                         display: 'inline-block',
@@ -1568,14 +1568,14 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                 {q.options.map((option, oIndex) => {
                   const isSelected = selected.includes(option);
                   const isCorrect = isCorrectOption(correctOpts, option, oIndex);
-                  
+
                   let bgColor = 'var(--bg-primary)';
                   let borderColor = 'var(--border-color)';
                   let feedbackText = '';
-                  
+
                   if (showResults) {
                     if (isCorrect && isSelected) {
-                      bgColor = '#10b98120'; 
+                      bgColor = '#10b98120';
                       borderColor = 'var(--success)';
                       feedbackText = '✅ Bonne réponse cochée';
                     } else if (isCorrect && !isSelected) {
@@ -1583,7 +1583,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                       borderColor = 'var(--warning)';
                       feedbackText = '⚠️ Réponse correcte oubliée';
                     } else if (!isCorrect && isSelected) {
-                      bgColor = '#ef444420'; 
+                      bgColor = '#ef444420';
                       borderColor = 'var(--danger)';
                       feedbackText = '❌ Cochée par erreur';
                     }
@@ -1618,9 +1618,9 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                           position: 'relative'
                         }}
                       >
-                        <div style={{ 
-                          width: '18px', height: '18px', flexShrink: 0, 
-                          border: `2px solid ${isSelected ? (showResults && !isCorrect ? 'var(--danger)' : 'var(--accent-primary)') : 'var(--text-secondary)'}`, 
+                        <div style={{
+                          width: '18px', height: '18px', flexShrink: 0,
+                          border: `2px solid ${isSelected ? (showResults && !isCorrect ? 'var(--danger)' : 'var(--accent-primary)') : 'var(--text-secondary)'}`,
                           borderRadius: '4px',
                           backgroundColor: isSelected ? (showResults && !isCorrect ? 'var(--danger)' : 'var(--accent-primary)') : 'transparent',
                           display: 'flex', alignItems: 'center', justifyContent: 'center'
@@ -1657,21 +1657,29 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                               images: getQuestionImagesForErrorBook(q),
                             });
                           }}
+                          onMouseEnter={(e) => {
+                            e.currentTarget.style.opacity = '1';
+                            e.currentTarget.style.borderColor = inErrorBook ? 'rgba(99, 102, 241, 0.55)' : 'var(--border-color)';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.opacity = inErrorBook ? '0.72' : '0.25';
+                            e.currentTarget.style.borderColor = inErrorBook ? 'rgba(99, 102, 241, 0.3)' : 'var(--border-subtle)';
+                          }}
                           title={inErrorBook ? "Retirer cet item du carnet d'erreurs" : "Ajouter cet item au carnet d'erreurs"}
                           aria-label={inErrorBook ? "Retirer cet item du carnet d'erreurs" : "Ajouter cet item au carnet d'erreurs"}
                           style={{
                             width: '38px',
                             flexShrink: 0,
                             borderRadius: '0.5rem',
-                            border: `1px solid ${inErrorBook ? 'rgba(225, 29, 72, 0.35)' : 'var(--border-subtle)'}`,
-                            backgroundColor: inErrorBook ? 'rgba(225, 29, 72, 0.1)' : 'var(--bg-elevated)',
-                            color: inErrorBook ? 'var(--accent-primary)' : 'var(--text-muted)',
+                            border: `1px solid ${inErrorBook ? 'rgba(99, 102, 241, 0.3)' : 'var(--border-subtle)'}`,
+                            backgroundColor: inErrorBook ? 'rgba(99, 102, 241, 0.1)' : 'transparent',
+                            color: inErrorBook ? '#818cf8' : 'var(--text-muted)',
                             cursor: 'pointer',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            transition: 'all 0.15s ease',
-                            opacity: inErrorBook ? 1 : 0.72
+                            transition: 'opacity 0.15s ease, border-color 0.15s ease, background-color 0.15s ease',
+                            opacity: inErrorBook ? 0.72 : 0.25
                           }}
                         >
                           {inErrorBook ? <BookX size={15} /> : <BookPlus size={15} />}
@@ -1685,7 +1693,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
 
             {/* Individual Quoted Source Correction Box for this wrong question */}
             {showResults && !isOpen && detailedCorrections[qIndex] && (
-              <div 
+              <div
                 className="fade-in"
                 style={{
                   marginTop: '1.25rem',
@@ -1711,26 +1719,26 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
       })}
 
       {!showResults && (
-        <button 
-          className="btn btn-primary" 
+        <button
+          className="btn btn-primary"
           onClick={handleValidate}
           style={{ padding: '1rem', fontSize: '1rem', marginTop: '1rem' }}
         >
           {labelingCount > 0 && (qcmCount > 0 || openCount > 0)
             ? "Valider l'Épreuve Complète (QCM, Rédaction & Légendage)"
-            : (labelingCount > 0 
-                ? "Valider l'Épreuve de Légendage"
-                : (openCount > 0 && qcmCount > 0 ? "Valider l'Épreuve Mixte" : (openCount > 0 ? "Valider l'Épreuve Rédactionnelle" : "Valider le QCM")))}
+            : (labelingCount > 0
+              ? "Valider l'Épreuve de Légendage"
+              : (openCount > 0 && qcmCount > 0 ? "Valider l'Épreuve Mixte" : (openCount > 0 ? "Valider l'Épreuve Rédactionnelle" : "Valider le QCM")))}
         </button>
       )}
-      
+
       {showResults && (
         <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap', marginTop: '1rem' }}>
-          <button 
-            className="btn btn-outline" 
-            onClick={() => { 
-              setShowResults(false); 
-              setSelectedAnswers({}); 
+          <button
+            className="btn btn-outline"
+            onClick={() => {
+              setShowResults(false);
+              setSelectedAnswers({});
               setWrittenAnswers({});
               setPlacedPins({});
               setActivePinSelection({});
@@ -1774,7 +1782,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                 <>
                   <BookOpen size={16} />
                   <span>
-                    {Object.keys(detailedCorrections).length > 0 
+                    {Object.keys(detailedCorrections).length > 0
                       ? (showDetailedPanel ? 'Masquer la correction détaillée' : 'Afficher la correction détaillée')
                       : 'Voir la correction détaillée'}
                   </span>
@@ -1804,7 +1812,7 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
 
       {/* Lightbox pour zoomer sur une illustration */}
       {zoomedImage && (
-        <div 
+        <div
           onClick={() => setZoomedImage(null)}
           style={{
             position: 'fixed',
@@ -1819,10 +1827,10 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
             cursor: 'zoom-out'
           }}
         >
-          <img 
-            src={zoomedImage} 
-            alt="Zoom illustration" 
-            style={{ maxWidth: '95vw', maxHeight: '95vh', objectFit: 'contain', borderRadius: '0.5rem', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)' }} 
+          <img
+            src={zoomedImage}
+            alt="Zoom illustration"
+            style={{ maxWidth: '95vw', maxHeight: '95vh', objectFit: 'contain', borderRadius: '0.5rem', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)' }}
           />
         </div>
       )}
