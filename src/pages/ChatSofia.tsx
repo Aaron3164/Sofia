@@ -225,7 +225,16 @@ export default function ChatSofia() {
   const [courseModalMsg, setCourseModalMsg] = useState<string | null>(null);
   const [newCourseTitle, setNewCourseTitle] = useState('');
   const [newCourseParentId, setNewCourseParentId] = useState<string>('');
+  const [courseFolderSearch, setCourseFolderSearch] = useState('');
+  const [courseFolderCollapsed, setCourseFolderCollapsed] = useState<Record<string, boolean>>({});
   const [isCreatingCourse, setIsCreatingCourse] = useState(false);
+
+  const toggleCourseFolderCollapse = (folderId: string) => {
+    setCourseFolderCollapsed(prev => ({
+      ...prev,
+      [folderId]: !(prev[folderId] ?? true)
+    }));
+  };
 
   const inferTitleFromMarkdown = (md: string): string => {
     const headingMatch = md.match(/^#{1,3}\s+(.+)$/m);
@@ -242,6 +251,8 @@ export default function ChatSofia() {
   const openCreateCourseModal = (content: string) => {
     setCourseModalMsg(content);
     setNewCourseTitle(inferTitleFromMarkdown(content));
+    setCourseFolderSearch('');
+    setCourseFolderCollapsed({});
     if (selectedTargetNode?.type === 'folder') {
       setNewCourseParentId(selectedTargetNode.id);
     } else if (selectedTargetNode?.type === 'course') {
@@ -426,7 +437,7 @@ export default function ChatSofia() {
                 const parsed = JSON.parse(local);
                 if (!content) content = parsed.extractedContent || '';
                 if (!resume) resume = parsed.generations?.resume || '';
-              } catch {}
+              } catch { }
             }
           }
           return { content, resume };
@@ -486,7 +497,7 @@ export default function ChatSofia() {
                 if (score > 0) {
                   const snippetParts: string[] = [];
                   if (resume) snippetParts.push(resume.slice(0, 1500));
-                  
+
                   for (const token of tokens) {
                     const idx = combined.indexOf(token);
                     if (idx !== -1 && content) {
@@ -516,7 +527,7 @@ export default function ChatSofia() {
                 relevantCoursesContext = topBlocks[0].fullText;
                 resolvedTargetScopeId = topBlocks[0].id;
               } else if (topBlocks.length > 0) {
-                relevantCoursesContext = topBlocks.map(b => 
+                relevantCoursesContext = topBlocks.map(b =>
                   `--- COURS : ${b.name} (ID: ${b.id}) ---\n${b.text}`
                 ).join('\n\n');
                 resolvedTargetScopeId = `rag_${topBlocks.map(b => b.id).join('_')}`;
@@ -567,7 +578,7 @@ export default function ChatSofia() {
     } catch (err: any) {
       console.error('Chat SofIA error:', err);
       const isQuota = err?.message?.toLowerCase().includes('quota') || err?.message?.toLowerCase().includes('limite');
-      
+
       const errorMessage: SofiaChatMessage = {
         id: crypto.randomUUID(),
         role: 'assistant',
@@ -603,11 +614,11 @@ export default function ChatSofia() {
       prev.map((s) =>
         s.id === activeSessionId
           ? {
-              ...s,
-              messages: s.messages.map((m) =>
-                m.id === msgId ? { ...m, content: newHtml } : m
-              )
-            }
+            ...s,
+            messages: s.messages.map((m) =>
+              m.id === msgId ? { ...m, content: newHtml } : m
+            )
+          }
           : s
       )
     );
@@ -1272,33 +1283,120 @@ export default function ChatSofia() {
               />
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
               <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
                 Dossier de destination
               </label>
-              <select
-                value={newCourseParentId}
-                onChange={(e) => setNewCourseParentId(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '0.65rem 0.85rem',
-                  borderRadius: '0.5rem',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-elevated)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.9rem'
-                }}
-              >
-                <option value="">📁 Racine (Bibliothèque)</option>
-                {nodes
-                  .filter(n => n.type === 'folder')
-                  .sort((a, b) => a.name.localeCompare(b.name))
-                  .map(folder => (
-                    <option key={folder.id} value={folder.id}>
-                      📁 {folder.name}
-                    </option>
-                  ))}
-              </select>
+
+              {/* Search input */}
+              <div style={{ position: 'relative' }}>
+                <Search size={14} color="var(--text-muted)" style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)' }} />
+                <input
+                  type="text"
+                  value={courseFolderSearch}
+                  onChange={(e) => setCourseFolderSearch(e.target.value)}
+                  placeholder="Rechercher un dossier..."
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem 0.75rem 0.5rem 2.2rem',
+                    borderRadius: '0.5rem',
+                    border: '1px solid var(--border-color)',
+                    backgroundColor: 'var(--bg-elevated)',
+                    color: 'var(--text-primary)',
+                    fontSize: '0.84rem'
+                  }}
+                />
+              </div>
+
+              {/* Hierarchical folder tree (matching Planification +Cours style) */}
+              <div style={{
+                maxHeight: '240px',
+                overflowY: 'auto',
+                padding: '0.4rem',
+                borderRadius: '0.6rem',
+                border: '1px solid var(--border-color)',
+                backgroundColor: 'var(--bg-elevated)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.35rem'
+              }}>
+                {/* Root option */}
+                {!courseFolderSearch.trim() && (
+                  <div
+                    onClick={() => setNewCourseParentId('')}
+                    style={{
+                      padding: '0.45rem 0.65rem',
+                      borderRadius: '0.45rem',
+                      border: `1px solid ${newCourseParentId === '' ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
+                      backgroundColor: newCourseParentId === '' ? 'var(--accent-light)' : 'var(--bg-secondary)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.5rem'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                      <Folder size={15} color="var(--accent-primary)" />
+                      <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                        Racine (Bibliothèque)
+                      </span>
+                    </div>
+                    {newCourseParentId === '' && (
+                      <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--accent-primary)' }}>
+                        ✓ Sélectionné
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {courseFolderSearch.trim() ? (
+                  nodes
+                    .filter(n => n.type === 'folder' && n.name.toLowerCase().includes(courseFolderSearch.trim().toLowerCase()))
+                    .map(folder => {
+                      const isSelected = newCourseParentId === folder.id;
+                      return (
+                        <div
+                          key={folder.id}
+                          onClick={() => setNewCourseParentId(folder.id)}
+                          style={{
+                            padding: '0.45rem 0.65rem',
+                            borderRadius: '0.45rem',
+                            border: `1px solid ${isSelected ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
+                            backgroundColor: isSelected ? 'var(--accent-light)' : 'var(--bg-secondary)',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '0.5rem'
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', overflow: 'hidden' }}>
+                            <Folder size={15} color={folder.color || 'var(--accent-primary)'} />
+                            <span style={{ fontSize: '0.84rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {folder.name}
+                            </span>
+                          </div>
+                          {isSelected && (
+                            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--accent-primary)', flexShrink: 0 }}>
+                              ✓ Sélectionné
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })
+                ) : (
+                  <CreateCourseFolderTree
+                    nodes={nodes}
+                    parentId={null}
+                    depth={0}
+                    collapsedFolders={courseFolderCollapsed}
+                    onToggleFolder={toggleCourseFolderCollapse}
+                    selectedFolderId={newCourseParentId}
+                    onSelectFolder={(folderId) => setNewCourseParentId(folderId)}
+                  />
+                )}
+              </div>
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.25rem' }}>
@@ -1325,6 +1423,122 @@ export default function ChatSofia() {
         </div>,
         document.body
       )}
+    </div>
+  );
+}
+
+interface CreateCourseFolderTreeProps {
+  nodes: FileNode[];
+  parentId: string | null;
+  depth: number;
+  collapsedFolders: Record<string, boolean>;
+  onToggleFolder: (id: string) => void;
+  selectedFolderId: string;
+  onSelectFolder: (folderId: string) => void;
+}
+
+function CreateCourseFolderTree({
+  nodes,
+  parentId,
+  depth,
+  collapsedFolders,
+  onToggleFolder,
+  selectedFolderId,
+  onSelectFolder,
+}: CreateCourseFolderTreeProps) {
+  const childFolders = nodes
+    .filter(n => n.type === 'folder' && n.parentId === parentId)
+    .sort((a, b) => a.order - b.order);
+
+  if (childFolders.length === 0) return null;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', marginLeft: depth > 0 ? '0.9rem' : 0 }}>
+      {childFolders.map(folder => {
+        const hasSubFolders = nodes.some(n => n.type === 'folder' && n.parentId === folder.id);
+        const isCollapsed = collapsedFolders[folder.id] ?? true;
+        const isSelected = selectedFolderId === folder.id;
+
+        return (
+          <div
+            key={folder.id}
+            style={{
+              borderRadius: '0.45rem',
+              border: `1px solid ${isSelected ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
+              backgroundColor: isSelected ? 'var(--accent-light)' : (depth === 0 ? 'var(--bg-secondary)' : 'var(--bg-primary)'),
+              padding: '0.35rem 0.45rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.3rem'
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.45rem',
+                cursor: 'pointer',
+                userSelect: 'none'
+              }}
+              onClick={() => onSelectFolder(folder.id)}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', overflow: 'hidden', flex: 1 }}>
+                {hasSubFolders ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleFolder(folder.id);
+                    }}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: '0.1rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      cursor: 'pointer',
+                      color: 'var(--text-secondary)',
+                      transform: isCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)',
+                      transition: 'transform 0.2s ease'
+                    }}
+                  >
+                    <ChevronDown size={14} />
+                  </button>
+                ) : (
+                  <span style={{ width: '16px', flexShrink: 0 }} />
+                )}
+                <Folder size={15} color={folder.color || 'var(--accent-primary)'} style={{ flexShrink: 0 }} />
+                <span style={{ fontSize: '0.84rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {folder.name}
+                </span>
+              </div>
+
+              {isSelected ? (
+                <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--accent-primary)', flexShrink: 0 }}>
+                  ✓ Sélectionné
+                </span>
+              ) : (
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+                  Choisir
+                </span>
+              )}
+            </div>
+
+            {hasSubFolders && !isCollapsed && (
+              <CreateCourseFolderTree
+                nodes={nodes}
+                parentId={folder.id}
+                depth={depth + 1}
+                collapsedFolders={collapsedFolders}
+                onToggleFolder={onToggleFolder}
+                selectedFolderId={selectedFolderId}
+                onSelectFolder={onSelectFolder}
+              />
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
