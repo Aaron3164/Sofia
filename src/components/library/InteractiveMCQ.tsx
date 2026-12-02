@@ -1659,11 +1659,11 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                           }}
                           onMouseEnter={(e) => {
                             e.currentTarget.style.opacity = '1';
-                            e.currentTarget.style.borderColor = inErrorBook ? 'rgba(99, 102, 241, 0.55)' : 'var(--border-color)';
+                            e.currentTarget.style.borderColor = inErrorBook ? 'rgba(225, 29, 72, 0.45)' : 'var(--border-color)';
                           }}
                           onMouseLeave={(e) => {
                             e.currentTarget.style.opacity = inErrorBook ? '0.72' : '0.25';
-                            e.currentTarget.style.borderColor = inErrorBook ? 'rgba(99, 102, 241, 0.3)' : 'var(--border-subtle)';
+                            e.currentTarget.style.borderColor = inErrorBook ? 'rgba(225, 29, 72, 0.25)' : 'var(--border-subtle)';
                           }}
                           title={inErrorBook ? "Retirer cet item du carnet d'erreurs" : "Ajouter cet item au carnet d'erreurs"}
                           aria-label={inErrorBook ? "Retirer cet item du carnet d'erreurs" : "Ajouter cet item au carnet d'erreurs"}
@@ -1671,9 +1671,9 @@ export const InteractiveMCQ: React.FC<InteractiveMCQProps> = ({
                             width: '38px',
                             flexShrink: 0,
                             borderRadius: '0.5rem',
-                            border: `1px solid ${inErrorBook ? 'rgba(99, 102, 241, 0.3)' : 'var(--border-subtle)'}`,
-                            backgroundColor: inErrorBook ? 'rgba(99, 102, 241, 0.1)' : 'transparent',
-                            color: inErrorBook ? '#818cf8' : 'var(--text-muted)',
+                            border: `1px solid ${inErrorBook ? 'rgba(225, 29, 72, 0.25)' : 'var(--border-subtle)'}`,
+                            backgroundColor: inErrorBook ? 'rgba(225, 29, 72, 0.08)' : 'transparent',
+                            color: inErrorBook ? 'var(--accent-primary)' : 'var(--text-muted)',
                             cursor: 'pointer',
                             display: 'flex',
                             alignItems: 'center',
